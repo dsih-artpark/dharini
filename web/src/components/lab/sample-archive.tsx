@@ -27,7 +27,11 @@ import {
 } from "@/src/utils/discard";
 import type { DiscardStage, Sample } from "@/src/types/sample";
 
-const PAGE_SIZE = 10;
+// The "Show" choices, as on Received Samples. The API takes up to 100.
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((size) => ({
+  label: String(size),
+  value: size,
+}));
 
 const COLUMNS = [
   "Sample",
@@ -49,6 +53,7 @@ export default function SampleArchive() {
   const [samples, setSamples] = useState<Sample[]>([]);
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(10);
   const [totalPages, setTotalPages] = useState(0);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
@@ -87,7 +92,7 @@ export default function SampleArchive() {
       diseaseId: diseaseId || undefined,
       stage: stage || undefined,
       page,
-      limit: PAGE_SIZE,
+      limit,
       workspaceId: currentWorkspace?.id,
     })
       .then((response) => {
@@ -106,7 +111,7 @@ export default function SampleArchive() {
     return () => {
       cancelled = true;
     };
-  }, [projectId, currentWorkspace?.id, search, diseaseId, stage, page]);
+  }, [projectId, currentWorkspace?.id, search, diseaseId, stage, page, limit]);
 
   const selectStage = (next: DiscardStage | "") => {
     setStage(next);
@@ -117,7 +122,7 @@ export default function SampleArchive() {
     <div className="flex flex-col">
       <div className="flex flex-col">
         {/* Filters */}
-        <div className="grid grid-cols-1 gap-3 bg-grey-10 px-5 py-4 sm:px-6 md:grid-cols-[1fr_220px_220px]">
+        <div className="grid grid-cols-1 gap-3 bg-grey-10 px-5 py-4 sm:px-6 md:grid-cols-[1fr_220px_220px_auto]">
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="archive-search"
@@ -156,7 +161,7 @@ export default function SampleArchive() {
 
           <div className="flex flex-col gap-1.5">
             <label className="text-xs font-bold uppercase tracking-wider text-grey-70">
-              Stopped at step
+              Stopped at
             </label>
             <Select
               name="stage"
@@ -167,6 +172,24 @@ export default function SampleArchive() {
                 selectStage((e.target.value || "") as DiscardStage | "")
               }
               className="w-full"
+            />
+          </div>
+
+          {/* Show dropdown, as on Received Samples */}
+          <div className="flex items-center gap-2 md:self-end">
+            <span className="whitespace-nowrap text-xs font-bold uppercase tracking-wider text-grey-70">
+              Show
+            </span>
+            <Select
+              name="limit"
+              options={PAGE_SIZE_OPTIONS}
+              defaultValue={limit}
+              isClearable={false}
+              onChange={(e) => {
+                setLimit(Number(e.target.value) || 10);
+                setPage(1);
+              }}
+              className="!min-w-[84px] shadow-sm"
             />
           </div>
         </div>

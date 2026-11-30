@@ -1,9 +1,7 @@
 "use client";
 
 import { logout } from "@/src/app/(root)/actions";
-import { useSetAtom } from "jotai";
 import Link from "next/link";
-import { currentWorkspaceAtom } from "@/src/store/currentWorkspaceAtom";
 
 export default function UserMenu({
   onClose,
@@ -14,11 +12,13 @@ export default function UserMenu({
   // decides, so this matches the sidebar's Settings item.
   showSettings?: boolean;
 }) {
-  const setCurrentWorkspace = useSetAtom(currentWorkspaceAtom);
-
+  // Doesn't clear currentWorkspaceAtom here: every page that loads data per
+  // workspace would refetch while logout() deletes the cookie, and those
+  // calls' 401s showed as "Unauthorized" / "Failed to load ..." toasts on the
+  // login page. logout() clears the stored copy, and /workspaces sets the
+  // atom again after the next sign-in.
   const handleLogoutClick = () => {
     onClose?.();
-    setCurrentWorkspace(null);
     logout();
   };
 

@@ -4,7 +4,7 @@ import { Fragment, useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { Check, SkipForward, Trash2, X } from "lucide-react";
 
-import { formatDate } from "@/src/utils";
+import { collectorName, formatDate } from "@/src/utils";
 import { DISEASE_COLOR_CODE } from "@/src/utils/constant";
 import {
   DiscardStep,
@@ -199,9 +199,13 @@ function describeActivity(
 function ActivityLog({
   projectId,
   sampleId,
+  collectorNames,
 }: {
   projectId: string;
   sampleId: string;
+  // Everyone on the visit, for the collection entry: its audit row names
+  // only the submitter.
+  collectorNames: string;
 }) {
   const [entries, setEntries] = useState<SampleActivity[] | null>(null);
   const [error, setError] = useState(false);
@@ -260,6 +264,12 @@ function ActivityLog({
     <ol className="flex flex-col">
       {lines.map(({ entry, title, tone, detail }, i) => {
         const isLast = i === lines.length - 1;
+        const isCollection =
+          entry.event === "sample-collected" ||
+          entry.event === "sample-picked-up";
+        const by =
+          (isCollection && collectorNames) ||
+          (entry.user && getUserName(entry.user));
         return (
           <li key={entry.id} className="relative flex gap-3 pb-5 last:pb-0">
             {!isLast && (
@@ -275,10 +285,7 @@ function ActivityLog({
             <div className="flex min-w-0 flex-col gap-0.5">
               <p className="text-sm font-semibold text-grey-80">{title}</p>
               <p className="text-xs text-grey-60">
-                {[
-                  formatDateTime(entry.createdAt),
-                  entry.user && getUserName(entry.user),
-                ]
+                {[formatDateTime(entry.createdAt), by]
                   .filter(Boolean)
                   .join(" · ")}
               </p>
@@ -366,6 +373,18 @@ export default function DiscardedSampleDetail({
   const steps = getDiscardSteps(sample);
   const region = sample.site?.location?.region?.name;
   const collectedOn = sample.collectionTime || sample.collectedAt;
+  // Everyone on the visit (visits.visitedById), as the Sample Overview's
+  // "Completed By"; the sample's own submitter for a visit without that list.
+  const visitCollectors = sample.visit?.visitedBy?.filter(Boolean) ?? [];
+  const collectors = visitCollectors.length
+    ? visitCollectors
+    : sample.collectedBy
+      ? [sample.collectedBy]
+      : [];
+  const collectorNames = collectors
+    .map(collectorName)
+    .filter(Boolean)
+    .join(", ");
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -513,13 +532,9 @@ export default function DiscardedSampleDetail({
                 {[sample.site?.name, region].filter(Boolean).join(", ") || "—"}
               </Row>
               <Row label="Round">{sample.visit?.round ?? "—"}</Row>
-              <Row label="Collected by">
-                {[
-                  sample.collectedBy && getUserName(sample.collectedBy),
-                  collectedOn && formatDate(collectedOn),
-                ]
-                  .filter(Boolean)
-                  .join(" · ") || "—"}
+              <Row label="Collected by">{collectorNames || "—"}</Row>
+              <Row label="Collected on">
+                {collectedOn ? formatDate(collectedOn) : "—"}
               </Row>
             </dl>
           </div>
@@ -529,7 +544,11 @@ export default function DiscardedSampleDetail({
             <p className="text-xs font-semibold uppercase tracking-wider text-grey-70">
               Activity log for this sample
             </p>
-            <ActivityLog projectId={projectId} sampleId={sample.id} />
+            <ActivityLog
+              projectId={projectId}
+              sampleId={sample.id}
+              collectorNames={collectorNames}
+            />
           </div>
         </div>
       </motion.aside>

@@ -893,6 +893,26 @@ export class VisitService implements OnModuleInit {
             throw new NotFoundException(`Visit with ID ${id} not found.`);
           }
 
+          // Samples go under the visit's own team. The submitter's legacy
+          // `user.team` (set above) is a single team, and for a collector in
+          // more than one project it can be another project's team, which
+          // leaves the samples with a team this project doesn't have. Read
+          // separately: joining the team into the locked query would lock
+          // the team's row too.
+          if (existingVisit) {
+            const visitWithTeam = await transactionalEntityManager.findOne(
+              Visit,
+              {
+                where: { id },
+                relations: { team: true },
+                select: { id: true, team: { id: true } },
+              },
+            );
+            if (visitWithTeam?.team?.id) {
+              submitVisit.visitData.teamId = visitWithTeam.team.id;
+            }
+          }
+
           // Deliberately does NOT require `visitStatus === COMPLETED`. "This
           // visit is already completed and already has its samples" is the
           // whole signal we need. Requiring the status too meant any visit
