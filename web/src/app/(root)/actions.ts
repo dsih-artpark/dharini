@@ -52,9 +52,10 @@ export const logout = async () => {
   // Logout leaves nothing in this browser's local storage, so the next user on
   // a shared browser starts clean. B9: that includes currentWorkspaceAtom
   // (atomWithStorage), which would otherwise put them inside the previous
-  // user's workspace. Callers that already hold the atom's setter
-  // (user-menu.tsx, workspaces/page.tsx) also null it in-memory before calling
-  // logout(), since a plain function like this one can't use jotai hooks.
+  // user's workspace. workspaces/page.tsx also nulls it in-memory before
+  // calling logout(), since a plain function like this one can't use jotai
+  // hooks; user-menu.tsx doesn't (see there), and /workspaces sets the atom
+  // again after the next sign-in.
   if (typeof window !== "undefined") {
     window.localStorage.clear();
   }

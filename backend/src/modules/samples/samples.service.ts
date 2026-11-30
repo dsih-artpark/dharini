@@ -2954,6 +2954,14 @@ export class SamplesService {
 
     const [docs, total] = await qb.getManyAndCount();
 
+    // Everyone on each sample's visit, not just its submitter
+    // (sample.collectedBy), for the archive's "Collected by", as findAll()
+    // does.
+    await attachVisitedBy(
+      this.sampleRepository.manager,
+      docs.map((sample) => sample.visit),
+    );
+
     // Round isn't stored; derive it per site from visit order, as findAll()
     // does.
     const siteIds = [

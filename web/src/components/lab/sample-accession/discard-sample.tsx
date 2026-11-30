@@ -2,20 +2,17 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom } from "jotai";
 import { toast } from "react-toastify";
 import { ChevronDown, Info, Trash2, X } from "lucide-react";
 
 import { discardSamplesApi } from "@/src/app/(dashboard)/lab/[sampleId]/actions";
-import {
-  getSampleApi,
-  getTeamMembersApi,
-} from "@/src/app/(dashboard)/lab/[sampleId]/loader";
+import { getSampleApi } from "@/src/app/(dashboard)/lab/[sampleId]/loader";
 import Spinner from "@/src/components/ui/spinner";
 import { useCurrentProjectResolver } from "@/src/hooks/use-current-project";
 import { sampleAtom } from "@/src/store/sampleAtom";
 import { selectedProcessableSamplesAtom } from "@/src/store/processableSamplesAtom";
-import { User } from "@/src/types/global";
+import { userAtom } from "@/src/store/userAtom";
 import { Sample } from "@/src/types/sample";
 import {
   DISCARD_REASONS,
@@ -85,16 +82,15 @@ export function DiscardSampleModal({
 }: DiscardSampleModalProps) {
   const { resolveProjectId } = useCurrentProjectResolver();
   const projectId = resolveProjectId();
+  // The signed-in user signs off the discard, so they are "Discarded by".
+  const user = useAtomValue(userAtom);
 
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState("");
   const [comment, setComment] = useState("");
-  const [discardedById, setDiscardedById] = useState("");
   const [discardedAt, setDiscardedAt] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [teamMembers, setTeamMembers] = useState<User[]>([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
   // One sample: as saved on the server. The page's Back button changes the
   // status on screen only, and the server records the discard at the saved
   // step, so the dialog shows that step.
@@ -103,7 +99,6 @@ export function DiscardSampleModal({
 
   const singleSampleId = samples.length === 1 ? samples[0].id : undefined;
   const current = savedSample ?? samples[0];
-  const teamId = samples[0]?.team?.id;
   const stage = getDiscardStage(current?.sampleStatus);
   const stageLabel = loadingSample ? "…" : getDiscardStageLabel(stage);
   const lastCompleted = loadingSample ? "…" : getLastCompletedStep(current);
@@ -122,7 +117,7 @@ export function DiscardSampleModal({
     selected.length > 0 &&
     !!reason &&
     (!commentRequired || !!comment.trim()) &&
-    !!discardedById &&
+    !!user?.id &&
     !!discardedAt &&
     confirmed &&
     !loadingSample &&
@@ -134,7 +129,6 @@ export function DiscardSampleModal({
     setExcluded(new Set());
     setReason("");
     setComment("");
-    setDiscardedById("");
     setDiscardedAt(toLocalInputValue(new Date()));
     setConfirmed(false);
   }, [isOpen]);
@@ -161,15 +155,6 @@ export function DiscardSampleModal({
   }, [isOpen, projectId, singleSampleId]);
 
   useEffect(() => {
-    if (!isOpen || !projectId || !teamId) return;
-    setLoadingMembers(true);
-    getTeamMembersApi(projectId, teamId)
-      .then((response) => setTeamMembers(response.data || []))
-      .catch(() => toast.error("Could not load team members."))
-      .finally(() => setLoadingMembers(false));
-  }, [isOpen, projectId, teamId]);
-
-  useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !submitting) onClose();
@@ -186,14 +171,14 @@ export function DiscardSampleModal({
     });
 
   const handleSubmit = async () => {
-    if (!canSubmit || !projectId) return;
+    if (!canSubmit || !projectId || !user?.id) return;
     setSubmitting(true);
     try {
       const response = await discardSamplesApi(projectId, {
         sampleIds: selected.map((s) => s.id),
         reason,
         comment: comment.trim() || undefined,
-        discardedBy: discardedById,
+        discardedBy: user.id,
         discardedAt: new Date(discardedAt).toISOString(),
       });
       toast.success(response.message || "Sample discarded");
@@ -340,32 +325,15 @@ export function DiscardSampleModal({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
-              <label htmlFor="discard-by" className={labelCls}>
-                Discarded by <span className="text-red-30">*</span>
-              </label>
-              <div className="relative">
-                <select
-                  id="discard-by"
-                  value={discardedById}
-                  onChange={(e) => setDiscardedById(e.target.value)}
-                  disabled={loadingMembers}
-                  className={`${fieldCls} cursor-pointer appearance-none pr-10 disabled:cursor-wait disabled:bg-grey-10 ${
-                    discardedById ? "" : "text-grey-60"
-                  }`}
-                >
-                  <option value="" disabled>
-                    {loadingMembers ? "Loading…" : "Select team member"}
-                  </option>
-                  {teamMembers.map((m) => (
-                    <option key={m.id} value={m.id} className="text-grey-80">
-                      {getUserName(m)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={16}
-                  className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-grey-60"
-                />
+              <p className={labelCls}>Discarded by</p>
+              <div className="flex h-11 items-center gap-2.5 rounded-xl border border-grey-20 bg-grey-10 px-3">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-30 text-[11px] font-bold uppercase text-white">
+                  {`${user?.firstName?.charAt(0) ?? ""}${user?.lastName?.charAt(0) ?? ""}` ||
+                    "–"}
+                </span>
+                <span className="truncate text-sm font-medium text-grey-80">
+                  {user?.id ? getUserName(user) : "Loading…"}
+                </span>
               </div>
             </div>
 
@@ -394,7 +362,7 @@ export function DiscardSampleModal({
             <span className="text-sm leading-relaxed text-grey-80">
               I confirm {isPlural ? "these samples" : "this sample"} will{" "}
               <strong className="font-semibold">not proceed</strong> to further
-              steps. This acts as my sign-off.
+              steps.
             </span>
           </label>
         </div>
