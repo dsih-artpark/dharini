@@ -21,6 +21,20 @@ describe('stripResourceParams', () => {
     expect(result.required).toEqual(['minDepth']);
   });
 
+  it('hides sample_name, which the backend fills from the Sample ID', () => {
+    const schema = {
+      type: 'object',
+      properties: {
+        sample_name: { type: 'string', default: '' },
+        mincov: { type: 'integer', default: 10 },
+      },
+    };
+
+    const result: any = stripResourceParams(schema);
+
+    expect(Object.keys(result.properties)).toEqual(['mincov']);
+  });
+
   it('strips a string property whose default is an absolute filesystem path', () => {
     const schema = {
       type: 'object',

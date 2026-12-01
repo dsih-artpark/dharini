@@ -423,7 +423,10 @@ describe('SequencingJobsService.submitJob', () => {
       expect(savedSubmission.fileFormat).toBe('FASTQ');
     });
 
-    it('honours a supplied fileFormat instead of the derived one, and skips the pipeline lookup entirely', async () => {
+    it('honours a supplied fileFormat instead of the derived one', async () => {
+      // The catalog would derive FASTQ from this filename; the supplied value wins.
+      pipelineApi.findPipelineSafe.mockResolvedValue(PIPELINE_DEFINITION);
+
       await service.submitJob(
         ACTING_USER,
         labDto({
@@ -434,9 +437,6 @@ describe('SequencingJobsService.submitJob', () => {
 
       const savedSubmission = submissionRepo.create.mock.calls[0][0];
       expect(savedSubmission.fileFormat).toBe('FASTA');
-      // Both fileFormat and platform were supplied by labDto()'s defaults,
-      // so there is nothing left to derive.
-      expect(pipelineApi.findPipelineSafe).not.toHaveBeenCalled();
     });
 
     it('stores libraryType as null rather than defaulting it to "Single End" when not supplied', async () => {
@@ -481,6 +481,95 @@ describe('SequencingJobsService.submitJob', () => {
 
       const savedSubmission = submissionRepo.create.mock.calls[0][0];
       expect(savedSubmission.platform).toBe('ont-lsdv');
+    });
+  });
+
+  describe('sample_name param (VCF sample column)', () => {
+    const pipelineWithParams = (properties: Record<string, unknown>) => ({
+      id: 'snippy-fasta',
+      version: '2.1.0',
+      stages: [],
+      paramsSchema: { type: 'object', properties },
+      acceptedExtensions: ['.fasta'],
+      extraInputs: [],
+      displayName: 'FASTA assembly — Snippy + snpEff',
+      description: null,
+    });
+
+    it('sends the Sample ID as sample_name when the pipeline declares it, and saves it for retries', async () => {
+      pipelineApi.findPipelineSafe.mockResolvedValue(
+        pipelineWithParams({ mincov: {}, sample_name: {} }),
+      );
+
+      await service.submitJob(
+        ACTING_USER,
+        labDto({ params: { mincov: 5 } } as any),
+      );
+
+      const [[submittedPayload]] = pipelineApi.submitRun.mock.calls;
+      expect(submittedPayload.params).toEqual({
+        mincov: 5,
+        sample_name: 'BARCODE-1',
+      });
+      expect(jobRepo.create.mock.calls[0][0].submittedParams).toEqual({
+        mincov: 5,
+        sample_name: 'BARCODE-1',
+      });
+    });
+
+    it('uses the NCBI accession as the sample name for NCBI submissions', async () => {
+      pipelineApi.findPipelineSafe.mockResolvedValue(
+        pipelineWithParams({ sample_name: {} }),
+      );
+
+      await service.submitJob(ACTING_USER, {
+        sourceType: SourceType.NCBI,
+        ncbiAccession: 'PP488411.1',
+        pipelineId: 'snippy-fasta',
+        inputKey: null,
+      } as SubmitSequencingJobDto);
+
+      const [[submittedPayload]] = pipelineApi.submitRun.mock.calls;
+      expect(submittedPayload.params).toEqual({ sample_name: 'PP488411.1' });
+    });
+
+    it('replaces characters the pipeline rejects in a typed-in Sample ID', async () => {
+      pipelineApi.findPipelineSafe.mockResolvedValue(
+        pipelineWithParams({ sample_name: {} }),
+      );
+
+      await service.submitJob(ACTING_USER, {
+        sourceType: SourceType.MANUAL,
+        manualSampleBarcode: ' SMP 001/A ',
+        pipelineId: 'snippy-fasta',
+        inputKey: OWNED_KEY,
+      } as SubmitSequencingJobDto);
+
+      const [[submittedPayload]] = pipelineApi.submitRun.mock.calls;
+      expect(submittedPayload.params).toEqual({ sample_name: 'SMP_001_A' });
+    });
+
+    it('does not send sample_name to a pipeline that does not declare it', async () => {
+      pipelineApi.findPipelineSafe.mockResolvedValue(
+        pipelineWithParams({ mincov: {} }),
+      );
+
+      await service.submitJob(
+        ACTING_USER,
+        labDto({ params: { mincov: 5 } } as any),
+      );
+
+      const [[submittedPayload]] = pipelineApi.submitRun.mock.calls;
+      expect(submittedPayload.params).toEqual({ mincov: 5 });
+    });
+
+    it('submits without sample_name when the pipeline catalog is unavailable', async () => {
+      pipelineApi.findPipelineSafe.mockResolvedValue(null);
+
+      await service.submitJob(ACTING_USER, labDto());
+
+      const [[submittedPayload]] = pipelineApi.submitRun.mock.calls;
+      expect(submittedPayload.params).toBeUndefined();
     });
   });
 });
