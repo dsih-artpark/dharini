@@ -660,10 +660,13 @@ export default function SamplePreprocessing({
       let updatePromises: Promise<unknown>[];
 
       if (!methodType) {
-        // Skip mode — no preprocessing, just advance the status
+        // Skip mode — no preprocessing, just advance the status. Still record
+        // the "Performed By" pick; without it the backend records the
+        // logged-in user.
         updatePromises = samplesToProcess.map((s) =>
           updateSampleApi(currentProjectId, s.id, {
             sampleStatus: nextStatus,
+            preprocessingPerformedBy: performedByUser,
           }),
         );
       } else if (methodType === "pooling") {
@@ -714,6 +717,7 @@ export default function SamplePreprocessing({
             const payload: Partial<Sample> = {
               sampleStatus: nextStatus,
               preprocessingDate: isoDate,
+              preprocessingPerformedBy: performedByUser,
             };
             return updateSampleApi(currentProjectId, original.id, payload);
           }

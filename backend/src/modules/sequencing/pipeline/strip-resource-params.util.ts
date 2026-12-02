@@ -4,7 +4,8 @@
  * knobs — thread/CPU/RAM counts, fixed filesystem paths (e.g.
  * `clair3.model_path`, `snpeff.config`), single-option enums with no real
  * choice to make (e.g. `clair3.platform: ["ont"]`) — so the submission form
- * doesn't surface controls that are not scientific decisions.
+ * doesn't surface controls that are not scientific decisions. It also hides
+ * `sample_name`, which the backend fills from the Sample ID on submit.
  *
  * This is purely cosmetic: it never runs on the way to the pipeline. A
  * caller (or a future UI) can still pass any of these params explicitly in
@@ -13,6 +14,8 @@
  * pipeline applies its own defaults for anything omitted here, so trimming
  * the schema carries no behavioural risk.
  */
+
+import { SAMPLE_NAME_PARAM } from './sample-name-param.util';
 
 const RESOURCE_PARAM_NAMES = new Set([
   'threads',
@@ -27,7 +30,9 @@ const RESOURCE_PARAM_NAMES = new Set([
 ]);
 
 function isResourceParamName(name: string): boolean {
-  return RESOURCE_PARAM_NAMES.has(name.toLowerCase());
+  return (
+    RESOURCE_PARAM_NAMES.has(name.toLowerCase()) || name === SAMPLE_NAME_PARAM
+  );
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

@@ -2,8 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ProjectLocationStateType } from 'src/common/dto/response/region.response';
 import { RegionType } from 'src/common/enums/region.enum';
-import { Scope } from 'src/common/enums/scope.enum';
-import { getUserScope } from 'src/common/functions/get-user-role';
+import {
+  applyProjectScope,
+  resolveTenantScope,
+} from 'src/common/functions/tenant-scope';
 import { Project } from 'src/entities/project.entity';
 import { Region } from 'src/entities/region.entity';
 import { User } from 'src/entities/user.entity';
@@ -67,18 +69,16 @@ export class RegionService {
     user,
   ): Promise<ProjectLocationStateType[]> {
     try {
-      const userScope = getUserScope(user);
       const projectQueryBuilder = this.projectRepository
         .createQueryBuilder('project')
         .leftJoinAndSelect('project.regions', 'region')
         .leftJoin('project.createdBy', 'createdBy');
 
-      // Super-admins (System scope) can see all projects - no createdBy filter
-      if (userScope !== Scope.System) {
-        projectQueryBuilder.where('project.id = :projectId', {
-          projectId: user?.project?.id,
-        });
-      }
+      // Every project the user's roles reach (all for super-admins) - not the
+      // legacy `user.project`, which is null for many team/project members
+      // and every workspace-admin, leaving their region filters empty.
+      const tenant = await resolveTenantScope(user, this.projectRepository);
+      applyProjectScope(projectQueryBuilder, tenant, 'project.id');
 
       const projectsRegions = await projectQueryBuilder.getMany();
 

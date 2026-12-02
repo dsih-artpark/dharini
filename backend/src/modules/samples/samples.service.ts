@@ -1343,6 +1343,9 @@ export class SamplesService {
       .leftJoinAndSelect('labTests.disease', 'labDisease')
       .leftJoinAndSelect('visit.project', 'project')
       .leftJoin('sample.project', 'sampleProject')
+      // Return the sample's own project id - the web lab UI scopes its
+      // permission checks to `sample.project.id`.
+      .addSelect('sampleProject.id')
       // .select([
       //   'sample',
       //   'site.id',
@@ -1901,6 +1904,9 @@ export class SamplesService {
         // instead of the `project` alias above (joined via `visit.project`)
         // so this still fails closed if a sample's visit is ever missing.
         .leftJoin('sample.project', 'sampleProject')
+        // Return the sample's own project id - the web lab UI scopes its
+        // permission checks to `sample.project.id`.
+        .addSelect('sampleProject.id')
         .where(query);
 
       if (shouldScopeToProject(projectId)) {
@@ -2805,6 +2811,23 @@ export class SamplesService {
         ? String(value)
         : null;
 
+    // The field holding the person picked in a lab step's form, by the status
+    // that step saves.
+    const performerField: Record<string, string> = {
+      received: 'receivedBy',
+      rejected: 'receivedBy',
+      'virus-isolation': 'preprocessingPerformedBy',
+      'pre-processed': 'preprocessingPerformedBy',
+      extracted: 'extractedBy',
+      tested: 'testedBy',
+      'test-report-generated': 'reportGeneratedBy',
+    };
+    const nonStepEvents = [
+      'sample-collected',
+      'sample-picked-up',
+      'sample-discarded',
+    ];
+
     // `previousChanges` isn't used: on status updates it is saved after the
     // change, so it already holds the new status.
     return audits.map((audit) => {
@@ -2812,15 +2835,26 @@ export class SamplesService {
       const steps = Array.isArray(current.preprocessingSteps)
         ? current.preprocessingSteps
         : [];
+      const event = audit.event ?? '';
+      // A lab step shows the person picked in its form, not the account that
+      // saved it; anything else (and older rows without one) shows the saver.
+      const isStep =
+        !nonStepEvents.includes(event) &&
+        !event.startsWith('sample-details-edited');
+      const field = isStep
+        ? performerField[text(current.sampleStatus) ?? '']
+        : null;
+      const picked = field ? current[field] : null;
+      const shownUser = picked?.id ? picked : audit.user;
       return {
         id: audit.id,
         event: audit.event ?? null,
         createdAt: audit.createdAt,
-        user: audit.user
+        user: shownUser
           ? {
-              id: audit.user.id,
-              firstName: audit.user.firstName,
-              lastName: audit.user.lastName,
+              id: shownUser.id,
+              firstName: shownUser.firstName,
+              lastName: shownUser.lastName,
             }
           : null,
         status: text(current.sampleStatus),
