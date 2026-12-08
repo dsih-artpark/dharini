@@ -91,7 +91,10 @@ export function Segmented<T extends string>({
   );
 }
 
-/** A row in the Layers tab: icon, name with count, hint, and a control. */
+/**
+ * A row in the Layers tab: icon, name with count, hint, and a control.
+ * `children` (a layer's own options) sit inside the same card, below a rule.
+ */
 export function LayerRow({
   icon,
   title,
@@ -99,6 +102,7 @@ export function LayerRow({
   hint,
   loading,
   control,
+  children,
 }: {
   icon: React.ReactNode;
   title: string;
@@ -106,30 +110,36 @@ export function LayerRow({
   hint: string;
   loading?: boolean;
   control: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border border-grey-20 bg-white px-2.5 py-2">
-      <span className="flex h-7 w-7 items-center justify-center rounded-md bg-grey-10 text-grey-70">
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="flex items-center gap-1.5 text-[13px] font-semibold text-grey-80">
-          {title}
-          {count !== undefined && (
-            <span className="font-mono text-[11px] font-normal text-grey-60">
-              {count.toLocaleString()}
-            </span>
-          )}
-          {loading && (
-            <span
-              aria-label="Loading"
-              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-grey-30 border-t-blue-40"
-            />
-          )}
+    <div className="rounded-lg border border-grey-20 bg-white px-2.5 py-2">
+      <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-2.5">
+        <span className="flex h-7 w-7 items-center justify-center rounded-md bg-grey-10 text-grey-70">
+          {icon}
         </span>
-        <span className="block text-[11px] text-grey-60">{hint}</span>
-      </span>
-      {control}
+        <span className="min-w-0">
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold text-grey-80">
+            {title}
+            {count !== undefined && (
+              <span className="font-mono text-[11px] font-normal text-grey-60">
+                {count.toLocaleString()}
+              </span>
+            )}
+            {loading && (
+              <span
+                aria-label="Loading"
+                className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-grey-30 border-t-blue-40"
+              />
+            )}
+          </span>
+          <span className="block text-[11px] text-grey-60">{hint}</span>
+        </span>
+        {control}
+      </div>
+      {children && (
+        <div className="mt-2 border-t border-grey-20 pt-2">{children}</div>
+      )}
     </div>
   );
 }

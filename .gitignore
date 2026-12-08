@@ -169,6 +169,8 @@ SECURITY-ROTATION-CHECKLIST.md
 # see DATA_SOURCES.md for loading your own.
 /backend/src/seeder/data/list-of-poultry-farms-in-india.csv.gz
 /backend/src/seeder/data/cattle-market.csv.gz
+/backend/src/seeder/data/20th-livestock-census-district-level.csv.gz
+/backend/src/seeder/data/livestock-census-district-areas.csv.gz
 # Folder mounted into the backend container for data you supply yourself.
 # Only its README and the example files are tracked.
 /geolens-data/*

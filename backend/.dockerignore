@@ -11,3 +11,5 @@ src/seeder/data/*
 # Never bake in data we may not republish, even from a local checkout.
 src/seeder/data/list-of-poultry-farms-in-india.csv.gz
 src/seeder/data/cattle-market.csv.gz
+src/seeder/data/20th-livestock-census-district-level.csv.gz
+src/seeder/data/livestock-census-district-areas.csv.gz

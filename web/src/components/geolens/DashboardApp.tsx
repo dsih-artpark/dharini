@@ -34,7 +34,13 @@ import type { PlaceSuggestion } from "./compare/PlaceSearch";
 import { useCompareForecast } from "./compare/useCompareForecast";
 import { useRiskPrediction } from "./risk/useRiskPrediction";
 import {
+  censusValue,
+  computeCensusBins,
+  speciesLabel,
+} from "./census/livestockCensus";
+import {
   getAllCattleMarkets,
+  getLivestockCensusLayer,
   getAllPoultryFarms,
   getAllWetlands,
   getBirdObservations,
@@ -54,6 +60,9 @@ import type {
   GeoLensTab,
   LeafletRefType,
   CattleMarket,
+  LivestockCensusLayerData,
+  LivestockMeasure,
+  LivestockSpecies,
   PoultryFarm,
   Site,
   SurveillanceCounts,
@@ -240,6 +249,12 @@ export default function App() {
   const [showBufferWetlands, setShowBufferWetlands] = useState(false);
   const [showPoultryLayer, setShowPoultryLayer] = useState(false);
   const [showCattleMarketLayer, setShowCattleMarketLayer] = useState(false);
+  const [showLivestockCensusLayer, setShowLivestockCensusLayer] =
+    useState(false);
+  const [livestockSpecies, setLivestockSpecies] =
+    useState<LivestockSpecies>("cattle");
+  const [pickedLivestockMeasure, setPickedLivestockMeasure] =
+    useState<LivestockMeasure>("count");
   const [showBufferPoultry, setShowBufferPoultry] = useState(false);
   const showBirdsLayer = true;
   const [activeBaseMap, setActiveBaseMap] = useState<BaseMapKey>("osm");
@@ -273,6 +288,9 @@ export default function App() {
   );
   const [allCattleMarkets, setAllCattleMarkets] = useState<CattleMarket[]>([]);
   const allCattleMarketsCacheRef = useRef<CattleMarket[] | null>(null);
+  const [livestockCensus, setLivestockCensus] =
+    useState<LivestockCensusLayerData | null>(null);
+  const livestockCensusCacheRef = useRef<LivestockCensusLayerData | null>(null);
   const [globalWetlandsCache, setGlobalWetlandsCache] = useState<Wetland[]>([]);
   const [availableStates, setAvailableStates] = useState<string[]>([]);
   const [selectedState, setSelectedState] = useState("");
@@ -300,6 +318,8 @@ export default function App() {
   // sidebar spinner and the map's loading chip so the click is acknowledged.
   const [isPoultryLoading, setIsPoultryLoading] = useState(false);
   const [isCattleMarketLoading, setIsCattleMarketLoading] = useState(false);
+  const [isLivestockCensusLoading, setIsLivestockCensusLoading] =
+    useState(false);
   const [isWetlandLoading, setIsWetlandLoading] = useState(false);
 
   // Custom memoized state setters to prevent infinite identity-comparison loops
@@ -851,6 +871,61 @@ export default function App() {
     };
   }, [showCattleMarketLayer]);
 
+  // Same for the Livestock census layer: the head counts per district and
+  // the district outlines are fetched together the first time it is turned
+  // on, then kept for the session.
+  useEffect(() => {
+    if (!showLivestockCensusLayer) return;
+
+    let mounted = true;
+    const fetchAll = async () => {
+      setIsLivestockCensusLoading(true);
+      try {
+        const census =
+          livestockCensusCacheRef.current ?? (await getLivestockCensusLayer());
+        // An empty answer is not cached, so turning the layer on again
+        // retries (a failed request comes back empty too)
+        if (census.districts.length && census.outlines)
+          livestockCensusCacheRef.current = census;
+        if (!mounted) return;
+        setLivestockCensus(census);
+      } catch (err) {
+        console.warn("Error loading the livestock census:", err);
+      } finally {
+        if (mounted) setIsLivestockCensusLoading(false);
+      }
+    };
+    fetchAll();
+    return () => {
+      mounted = false;
+      // Turned off before the census arrived: the fetch won't clear it
+      setIsLivestockCensusLoading(false);
+    };
+  }, [showLivestockCensusLayer]);
+
+  // Density needs the district areas, which a deployment loads separately
+  // from the counts; without them the layer only offers the head count.
+  const hasLivestockDensity = useMemo(
+    () => !!livestockCensus?.districts.some((d) => d.areaSqKm),
+    [livestockCensus],
+  );
+  const livestockMeasure: LivestockMeasure = hasLivestockDensity
+    ? pickedLivestockMeasure
+    : "count";
+
+  // Colour bins for the picked species and measure, shared by the map and its
+  // legend.
+  const livestockCensusBins = useMemo(
+    () =>
+      computeCensusBins(
+        (livestockCensus?.districts ?? [])
+          .map((d) => censusValue(d, livestockSpecies, livestockMeasure))
+          .filter((v) => v !== null),
+      ),
+    [livestockCensus, livestockSpecies, livestockMeasure],
+  );
+  const livestockCensusYear = livestockCensus?.districts[0]?.censusYear;
+
   // When National Wetlands is toggled ON, fetch all wetland centroids so the
   // map still gives country-wide wetland coverage even where polygons are sparse.
   useEffect(() => {
@@ -1338,6 +1413,7 @@ export default function App() {
     resetSiteB();
     setShowPoultryLayer(false);
     setShowCattleMarketLayer(false);
+    setShowLivestockCensusLayer(false);
     toggleSurveillanceSites(false);
     setShowBufferWetlands(false);
     setShowBufferPoultry(false);
@@ -1892,6 +1968,14 @@ export default function App() {
           allCattleMarkets.length > 0 ? allCattleMarkets.length : undefined
         }
         isCattleMarketLoading={isCattleMarketLoading}
+        showLivestockCensusLayer={showLivestockCensusLayer}
+        setShowLivestockCensusLayer={setShowLivestockCensusLayer}
+        isLivestockCensusLoading={isLivestockCensusLoading}
+        livestockSpecies={livestockSpecies}
+        setLivestockSpecies={setLivestockSpecies}
+        hasLivestockDensity={hasLivestockDensity}
+        livestockMeasure={livestockMeasure}
+        setLivestockMeasure={setPickedLivestockMeasure}
       />
     );
   } else if (geoTab === "compare") {
@@ -1995,6 +2079,13 @@ export default function App() {
                   showPoultryLayer={showPoultryLayer}
                   showBufferPoultry={bufferPoultryOn}
                   showCattleMarketLayer={showCattleMarketLayer}
+                  livestockCensus={{
+                    show: showLivestockCensusLayer,
+                    data: livestockCensus,
+                    species: livestockSpecies,
+                    measure: livestockMeasure,
+                    bins: livestockCensusBins,
+                  }}
                   showHeatmap={heatmapOn}
                   showBuffer={showBuffer}
                   viewportZoom={viewportZoom}
@@ -2005,6 +2096,7 @@ export default function App() {
                     ...(isWetlandLoading ? ["wetlands"] : []),
                     ...(isPoultryLoading ? ["poultry farms"] : []),
                     ...(isCattleMarketLoading ? ["cattle markets"] : []),
+                    ...(isLivestockCensusLoading ? ["livestock census"] : []),
                   ]}
                   indiaGeoJson={indiaGeoJson}
                   waterBoundariesData={displayWaterBoundariesData}
@@ -2104,6 +2196,14 @@ export default function App() {
                       showSurveillance={showSurveillanceSites}
                       showPoultry={showPoultryLayer || bufferPoultryOn}
                       showCattle={showCattleMarketLayer}
+                      livestockCensus={
+                        showLivestockCensusLayer && livestockCensus?.outlines
+                          ? {
+                              title: `${speciesLabel(livestockSpecies)} per ${livestockMeasure === "density" ? "km²" : "district"}${livestockCensusYear ? ` (${livestockCensusYear})` : ""}`,
+                              bins: livestockCensusBins,
+                            }
+                          : null
+                      }
                       showBufferWetlands={showBufferWetlands}
                       showHeatmap={heatmapOn}
                       bufferActive={
