@@ -2773,7 +2773,6 @@ UseQueryResult<List<User>, dynamic> useCollectors(
   String? projectId,
 ) {
   final api = useEsApiClient();
-  final profile = useProfile();
 
   return useQuery(
     enabled: projectId?.isNotEmpty ?? false,
@@ -2790,31 +2789,18 @@ UseQueryResult<List<User>, dynamic> useCollectors(
 
         return data;
       } catch (e) {
+        print('Error loading collectors: $e. Using the saved list.');
         if (projectId != null) {
           final cached =
               await DatabaseService.getCollectorsFromCache(projectId);
-          if (cached.isNotEmpty) {
-            print('Using cached collectors');
-            final currentUser = profile.data;
-
-            if (currentUser != null) {
-              final filtered =
-                  cached.where((c) => c.id == currentUser.id).toList();
-
-              if (filtered.isNotEmpty) {
-                print('Only current user shown from cached list');
-                return filtered;
-              }
-            }
-
-            print('No match found in cached list. Showing all cached.');
-            return cached;
-          }
+          if (cached.isNotEmpty) return cached;
         }
 
-        final currentUser = profile.data;
-        if (currentUser != null) {
-          print('No cached data. Falling back to current user only.');
+        // Nothing saved yet, so only the logged-in user can be offered. Read
+        // here, not from useProfile(): this function keeps the values of the
+        // first build, when the profile may not have loaded.
+        try {
+          final currentUser = await getProfile(api);
           return [
             User((b) => b
               ..id = currentUser.id
@@ -2822,13 +2808,11 @@ UseQueryResult<List<User>, dynamic> useCollectors(
               ..lastName = currentUser.lastName
               ..email = currentUser.email),
           ];
+        } catch (_) {
+          return [];
         }
-
-        print('Error loading collectors: $e. No fallback available.');
-        return [];
       }
     },
-    staleDuration: Duration(days: 7),
     cacheDuration: Duration(days: 30),
   );
 }
@@ -3340,7 +3324,6 @@ Future<String> createLocalSite({
   String? siteSubType,
   List<Disease>? diseases,
   required int pinCode,
-  required int workerNumber,
   required String comment,
   required String time,
   required int duration,
@@ -3375,7 +3358,6 @@ Future<String> createLocalSite({
       ..farmType = farmType
       ..siteSubType = siteSubType
       ..pinCode = pinCode
-      ..workerNumber = workerNumber
       ..comment = comment
       ..collectionConsent = collectionConsent
       ..collectionTime = time
@@ -3428,7 +3410,6 @@ Future<String> createLocalSite({
     ..farmType = farmType
     ..siteSubType = siteSubType
     ..pinCode = pinCode
-    ..workerNumber = workerNumber
     ..comment = comment
     ..collectionConsent = collectionConsent
     ..collectionTime = time
@@ -3562,6 +3543,23 @@ Future<String> createLocalVisit({
 
   print('[Local] Visit saved and queued: $localVisitId');
   return localVisitId;
+}
+
+/// Removes a site the server refused, and the visit created with it, so they
+/// are neither listed in the app nor sent again.
+Future<void> discardLocalSite(String localSiteId, String? localVisitId) async {
+  final queueBox = await Hive.openBox('syncQueue');
+  final queuedKeys = queueBox.keys.where((key) {
+    final id = queueBox.get(key)['id'];
+    return id == localSiteId || (localVisitId != null && id == localVisitId);
+  }).toList();
+  await queueBox.deleteAll(queuedKeys);
+
+  await (await Hive.openBox('sites')).delete(localSiteId);
+  await (await Hive.openBox('siteDto')).delete(localSiteId);
+  if (localVisitId != null) {
+    await (await Hive.openBox('visits')).delete(localVisitId);
+  }
 }
 
 // sync all server sites to local db
@@ -3743,11 +3741,16 @@ class SyncQueueResult {
   final int visitsSkipped;
   final List<String> errors;
 
+  /// Local ids of the sites refused because the project already has a site
+  /// with that name.
+  final Set<String> duplicateSiteIds;
+
   SyncQueueResult({
     required this.sitesSynced,
     required this.visitsSynced,
     required this.visitsSkipped,
     this.errors = const [],
+    this.duplicateSiteIds = const {},
   });
 
   bool get hasErrors => errors.isNotEmpty;
@@ -3814,6 +3817,7 @@ Future<SyncQueueResult> _syncChangesToServerQueue(
   int visitsSynced = 0;
   int visitsSkipped = 0;
   final List<String> errors = [];
+  final Set<String> duplicateSiteIds = {};
 
   final queueMap = Map<dynamic, dynamic>.from(queueBox.toMap());
 
@@ -3947,6 +3951,10 @@ Future<SyncQueueResult> _syncChangesToServerQueue(
       final errorMessage = _formatSyncError(e);
       debugPrint('[Sync] Failed to sync site $localId: $errorMessage');
       errors.add('site $localId: $errorMessage');
+      // The server answers 409 only when the site's name is taken.
+      if (e is DioException && e.response?.statusCode == 409) {
+        duplicateSiteIds.add(localId);
+      }
     }
   }
 
@@ -4111,5 +4119,6 @@ Future<SyncQueueResult> _syncChangesToServerQueue(
     visitsSynced: visitsSynced,
     visitsSkipped: visitsSkipped,
     errors: errors,
+    duplicateSiteIds: duplicateSiteIds,
   );
 }

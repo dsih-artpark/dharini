@@ -91,7 +91,6 @@ export default function CreateSiteForm({
     siteType: "",
     siteOwnerName: "",
     siteOwnerNumber: "",
-    workerNumber: "",
     address: "",
     district: "",
     state: "",
@@ -375,7 +374,6 @@ export default function CreateSiteForm({
         siteType: site.siteType ?? "",
         siteOwnerName: site.siteOwnerName ?? "",
         siteOwnerNumber: String(site.siteOwnerNumber ?? ""),
-        workerNumber: String(site.workerNumber ?? ""),
         // Unrecorded (pre-existing) sites stay unselected so the user must choose
         collectionConsent: COLLECTION_CONSENT_OPTIONS.some(
           (option) => option.value === site.collectionConsent,
@@ -550,9 +548,6 @@ export default function CreateSiteForm({
     diseaseIds: selectedDiseaseIds,
     siteOwnerNumber: siteData.siteOwnerNumber
       ? Number(siteData.siteOwnerNumber)
-      : undefined,
-    workerNumber: siteData.workerNumber
-      ? Number(siteData.workerNumber)
       : undefined,
     pinCode: siteData.pinCode ? Number(siteData.pinCode) : undefined,
     latitude: Number(siteData.latitude),
@@ -861,7 +856,7 @@ export default function CreateSiteForm({
           )}
         </div>
 
-        {/* ── Owner & Phone & Workers (3 columns evenly distributed) ── */}
+        {/* ── Owner & Phone (2 columns evenly distributed) ── */}
         <div className="w-full self-stretch flex flex-col sm:flex-row gap-4 items-start">
           <div className="flex-1 w-full flex flex-col items-start gap-2">
             <label className="text-sm font-medium text-grey-80">
@@ -892,21 +887,6 @@ export default function CreateSiteForm({
                 placeholder="Enter phone number"
                 onChange={handleChange}
                 value={siteData.siteOwnerNumber}
-              />
-            </div>
-          </div>
-          <div className="flex-1 w-full flex flex-col items-start gap-2">
-            <label className="text-sm font-medium text-grey-80">
-              No. of Workers
-            </label>
-            <div className="flex h-10 items-center gap-3 self-stretch rounded-lg border border-grey-40 bg-white px-3 py-2">
-              <input
-                type="number"
-                name="workerNumber"
-                className="w-full text-grey-80 placeholder:text-grey-70 text-sm leading-[21px] outline-none bg-transparent"
-                placeholder="Enter workers' number"
-                onChange={handleChange}
-                value={siteData.workerNumber}
               />
             </div>
           </div>

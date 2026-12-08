@@ -44,6 +44,8 @@ class Home extends HookWidget {
     useCacheAllDistricts();
     useSampleType();
     useSpecies();
+    // Saves the collectors on the phone, so Create Site can list them offline.
+    useCollectors(projectId);
     final manager = usePermissionManager();
 
     useEffect(() {

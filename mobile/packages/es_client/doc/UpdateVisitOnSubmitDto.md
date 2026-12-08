@@ -18,6 +18,7 @@ Name | Type | Description | Notes
 **comment** | **String** | comment | [optional] 
 **suspectDiseaseData** | **BuiltList&lt;String&gt;** | This data is updating result of test result for disease | [optional] 
 **diseaseQuestionnaireData** | [**JsonObject**](.md) | Disease questionnaire responses grouped by disease shortName | [optional] 
+**environmentalQuestionnaireData** | [**JsonObject**](.md) | Environmental questionnaire responses | [optional] 
 **latitude** | **num** | Latitude of location where visit was completed | [optional] 
 **longitude** | **num** | Longitude of location where visit was completed | [optional] 
 **visitedAt** | [**DateTime**](DateTime.md) |  | [optional] 

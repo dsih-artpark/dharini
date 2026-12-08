@@ -88,6 +88,17 @@ export class UpdateVisitOnSubmitDto extends PickType(Visit, [
   })
   diseaseQuestionnaireData?: Record<string, any>;
 
+  @IsOptional()
+  @ApiPropertyOptional({
+    description: 'Environmental questionnaire responses',
+    example: {
+      'Drinking Water': {
+        sourceOfDrinkingWater: 'Tap',
+      },
+    },
+  })
+  environmentalQuestionnaireData?: Record<string, any>;
+
   @ApiPropertyOptional({
     description: 'Latitude of location where visit was completed',
     example: 12.9716,

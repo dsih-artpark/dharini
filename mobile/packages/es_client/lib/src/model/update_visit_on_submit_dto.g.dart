@@ -28,6 +28,8 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
   @override
   final JsonObject? diseaseQuestionnaireData;
   @override
+  final JsonObject? environmentalQuestionnaireData;
+  @override
   final num? latitude;
   @override
   final num? longitude;
@@ -51,6 +53,7 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
       this.comment,
       this.suspectDiseaseData,
       this.diseaseQuestionnaireData,
+      this.environmentalQuestionnaireData,
       this.latitude,
       this.longitude,
       this.visitedAt,
@@ -79,6 +82,8 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
         comment == other.comment &&
         suspectDiseaseData == other.suspectDiseaseData &&
         diseaseQuestionnaireData == other.diseaseQuestionnaireData &&
+        environmentalQuestionnaireData ==
+            other.environmentalQuestionnaireData &&
         latitude == other.latitude &&
         longitude == other.longitude &&
         visitedAt == other.visitedAt &&
@@ -98,6 +103,7 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
     _$hash = $jc(_$hash, comment.hashCode);
     _$hash = $jc(_$hash, suspectDiseaseData.hashCode);
     _$hash = $jc(_$hash, diseaseQuestionnaireData.hashCode);
+    _$hash = $jc(_$hash, environmentalQuestionnaireData.hashCode);
     _$hash = $jc(_$hash, latitude.hashCode);
     _$hash = $jc(_$hash, longitude.hashCode);
     _$hash = $jc(_$hash, visitedAt.hashCode);
@@ -119,6 +125,8 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
           ..add('comment', comment)
           ..add('suspectDiseaseData', suspectDiseaseData)
           ..add('diseaseQuestionnaireData', diseaseQuestionnaireData)
+          ..add(
+              'environmentalQuestionnaireData', environmentalQuestionnaireData)
           ..add('latitude', latitude)
           ..add('longitude', longitude)
           ..add('visitedAt', visitedAt)
@@ -178,6 +186,13 @@ class UpdateVisitOnSubmitDtoBuilder
   set diseaseQuestionnaireData(JsonObject? diseaseQuestionnaireData) =>
       _$this._diseaseQuestionnaireData = diseaseQuestionnaireData;
 
+  JsonObject? _environmentalQuestionnaireData;
+  JsonObject? get environmentalQuestionnaireData =>
+      _$this._environmentalQuestionnaireData;
+  set environmentalQuestionnaireData(
+          JsonObject? environmentalQuestionnaireData) =>
+      _$this._environmentalQuestionnaireData = environmentalQuestionnaireData;
+
   num? _latitude;
   num? get latitude => _$this._latitude;
   set latitude(num? latitude) => _$this._latitude = latitude;
@@ -211,6 +226,7 @@ class UpdateVisitOnSubmitDtoBuilder
       _comment = $v.comment;
       _suspectDiseaseData = $v.suspectDiseaseData?.toBuilder();
       _diseaseQuestionnaireData = $v.diseaseQuestionnaireData;
+      _environmentalQuestionnaireData = $v.environmentalQuestionnaireData;
       _latitude = $v.latitude;
       _longitude = $v.longitude;
       _visitedAt = $v.visitedAt;
@@ -249,6 +265,7 @@ class UpdateVisitOnSubmitDtoBuilder
             comment: comment,
             suspectDiseaseData: _suspectDiseaseData?.build(),
             diseaseQuestionnaireData: diseaseQuestionnaireData,
+            environmentalQuestionnaireData: environmentalQuestionnaireData,
             latitude: latitude,
             longitude: longitude,
             visitedAt: visitedAt,

@@ -24,6 +24,7 @@ part 'update_visit_on_submit_dto.g.dart';
 /// * [comment] - comment
 /// * [suspectDiseaseData] - This data is updating result of test result for disease
 /// * [diseaseQuestionnaireData] - Disease questionnaire responses grouped by disease shortName
+/// * [environmentalQuestionnaireData] - Environmental questionnaire responses
 /// * [latitude] - Latitude of location where visit was completed
 /// * [longitude] - Longitude of location where visit was completed
 /// * [visitedAt] 
@@ -69,6 +70,10 @@ abstract class UpdateVisitOnSubmitDto implements Built<UpdateVisitOnSubmitDto, U
   /// Disease questionnaire responses grouped by disease shortName
   @BuiltValueField(wireName: r'diseaseQuestionnaireData')
   JsonObject? get diseaseQuestionnaireData;
+
+  /// Environmental questionnaire responses
+  @BuiltValueField(wireName: r'environmentalQuestionnaireData')
+  JsonObject? get environmentalQuestionnaireData;
 
   /// Latitude of location where visit was completed
   @BuiltValueField(wireName: r'latitude')
@@ -172,6 +177,13 @@ class _$UpdateVisitOnSubmitDtoSerializer implements PrimitiveSerializer<UpdateVi
       yield r'diseaseQuestionnaireData';
       yield serializers.serialize(
         object.diseaseQuestionnaireData,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.environmentalQuestionnaireData != null) {
+      yield r'environmentalQuestionnaireData';
+      yield serializers.serialize(
+        object.environmentalQuestionnaireData,
         specifiedType: const FullType(JsonObject),
       );
     }
@@ -302,6 +314,14 @@ class _$UpdateVisitOnSubmitDtoSerializer implements PrimitiveSerializer<UpdateVi
           ) as JsonObject?;
           if (valueDes == null) continue;
           result.diseaseQuestionnaireData = valueDes;
+          break;
+        case r'environmentalQuestionnaireData':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.environmentalQuestionnaireData = valueDes;
           break;
         case r'latitude':
           final valueDes = serializers.deserialize(

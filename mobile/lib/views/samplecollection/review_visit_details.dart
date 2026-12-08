@@ -650,6 +650,8 @@ class ReviewVisitDetails extends HookWidget {
           'suspectDiseaseData': formattedSuspectDiseaseData,
           'diseaseQuestionnaireData':
               updateVisitDto.diseaseQuestionnaireData?.value,
+          'environmentalQuestionnaireData':
+              updateVisitDto.environmentalQuestionnaireData?.value,
           'latitude': latitude.value,
           'longitude': longitude.value,
           'visitStartedAt':

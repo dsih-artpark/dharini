@@ -944,6 +944,10 @@ class SyncService {
       visitDataBuilder.diseaseQuestionnaireData =
           JsonObject(visitData['diseaseQuestionnaireData']);
     }
+    if (visitData['environmentalQuestionnaireData'] != null) {
+      visitDataBuilder.environmentalQuestionnaireData =
+          JsonObject(visitData['environmentalQuestionnaireData']);
+    }
 
     // Create sample builders with proper disease data formatting
     final sampleBuilders = samples.map((sample) {
