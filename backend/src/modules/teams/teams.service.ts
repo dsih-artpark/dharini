@@ -23,6 +23,7 @@ import { Media } from 'src/entities/media.entity';
 import { Project } from 'src/entities/project.entity';
 import { Role } from 'src/entities/role.entity';
 import { Sample } from 'src/entities/sample.entity';
+import { Site } from 'src/entities/site.entity';
 import { Team } from 'src/entities/team.entity';
 import { UserRole } from 'src/entities/user-role.entity';
 import { User } from 'src/entities/user.entity';
@@ -36,6 +37,7 @@ import {
 } from 'typeorm';
 import { MulterConfigService } from '../media/media.service';
 import { UserService } from '../users/users.service';
+import { wasAtVisit } from '../visits/visit-visited-by';
 import { CreateMemberDto } from './dto/create-member.dto';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
@@ -52,6 +54,20 @@ function scopeUserRolesToProject(user: User, projectId?: string): User {
     ...user,
     roles: user.roles.filter((userRole) => userRole.project === projectId),
   };
+}
+
+// One entry per team member, carrying only their roles in this project. A
+// user holds a separate `user_roles` row per role (team-admin +
+// collector-admin + ...), so mapping rows straight to users listed the same
+// person once per row; and a role they hold in some other project must not
+// decide whether they count as a collector here.
+function projectMembersOf(memberRoles: UserRole[], projectId: string): User[] {
+  return memberRoles
+    .map((userRole) => scopeUserRolesToProject(userRole.user, projectId))
+    .filter(
+      (member, index, arr) =>
+        !!member && arr.findIndex((u) => u.id === member.id) === index,
+    );
 }
 
 @Injectable()
@@ -77,6 +93,45 @@ export class TeamsService {
     private readonly mailerService: MailerService,
     private readonly cacheService: RedisCacheService,
   ) {}
+
+  // The sites each user collects for *in this project* (one of
+  // `sites.collector_id`), with their visits. That column is a uuid[], so
+  // this stands in for the `user.sites` relation it used to back - which
+  // held every site the user collects for in any project or workspace, so a
+  // collector who was also added to another workspace's project had that
+  // project's sites and visits counted on this project's Team Progress.
+  private async projectSitesByCollector(
+    projectId: string,
+    userIds: string[],
+    { withLocation = false }: { withLocation?: boolean } = {},
+  ): Promise<Map<string, Site[]>> {
+    const sitesByUser = new Map<string, Site[]>(
+      userIds.map((userId) => [userId, []]),
+    );
+    if (!userIds.length) return sitesByUser;
+
+    // Each visit's collector id comes along for wasAtVisit.
+    const query = this.dataSource
+      .getRepository(Site)
+      .createQueryBuilder('site')
+      .leftJoinAndSelect('site.visits', 'visit')
+      .leftJoin('visit.collector', 'visitCollector')
+      .addSelect('visitCollector.id')
+      .where('site.project = :projectId', { projectId })
+      .andWhere('site.collectorIds && ARRAY[:...userIds]::uuid[]', { userIds });
+    if (withLocation) {
+      query
+        .leftJoinAndSelect('site.location', 'location')
+        .leftJoinAndSelect('location.region', 'region')
+        .leftJoinAndSelect('region.parentRegion', 'parentRegion');
+    }
+    for (const site of await query.getMany()) {
+      for (const userId of site.collectorIds) {
+        sitesByUser.get(userId)?.push(site);
+      }
+    }
+    return sitesByUser;
+  }
 
   // A14: `query.projectId` used to go straight into `where: {...}` as an
   // object literal - if it was ever missing, TypeORM silently drops that
@@ -176,62 +231,61 @@ export class TeamsService {
       .reverse();
   }
 
-  // A9: optional trailing `projectId` - when the caller (once wired) passes
-  // the route's `:projectId`, the team lookup is bound to it so a teamId
-  // from a foreign project can't be used to read another project's member
-  // activity. Optional so nothing breaks before the controller threads it.
+  // Everything here is read for the route's `:projectId`: the team must
+  // belong to it, and members' roles and sites are only the ones in it. A
+  // call without a project is "team not found" rather than a read across
+  // every project (the unrouted TeamsController copy never passes one).
   async getTeamMembersFieldView(
     query: any,
     projectId?: string,
   ): Promise<TeamMemberPaginatedResponseType> {
-    const { page = 1, limit = 10 } = query;
-    const skip = (page - 1) * limit;
+    const { page = 1 } = query;
+    // The app sends no page size: it shows every collector on one screen and
+    // searches that list on the device. So without a `limit`, return them all
+    // - a default of 10 hid the rest from the list and from the search.
+    const limit = query.limit ? Number(query.limit) : undefined;
+    const skip = limit ? (page - 1) * limit : 0;
 
-    const team = await this.teamRepository.findOne({
-      where: projectId
-        ? { id: query.team, projects: { id: projectId } }
-        : { id: query.team },
-    });
+    const team = projectId
+      ? await this.teamRepository.findOne({
+          where: { id: query.team, projects: { id: projectId } },
+        })
+      : null;
 
     if (!team) {
       throw new Error('Team not found');
     }
 
     const members = await this.userRoleRepository.find({
-      where: { team: team.id },
-      relations: [
-        'user',
-        'user.sites',
-        'user.sites.visits',
-        'user.roles',
-        'user.roles.role',
-      ],
+      where: { team: team.id, project: projectId },
+      relations: ['user', 'user.roles', 'user.roles.role'],
     });
-    const teamMembers = members
-      .map((userRole) =>
-        scopeUserRolesToProject(userRole.user, query.projectId),
-      )
-      .filter(
-        (member, index, arr) =>
-          !!member && arr.findIndex((u) => u.id === member.id) === index,
-      );
+    const teamMembers = projectMembersOf(members, projectId);
 
     const collectors = teamMembers.filter((member) =>
       member.roles.some((role) => role.role.name === 'collector'),
     );
 
     const total = collectors.length;
-    const paginatedCollectors = collectors.slice(skip, skip + limit);
+    const paginatedCollectors = limit
+      ? collectors.slice(skip, skip + limit)
+      : collectors;
+    const sitesByMember = await this.projectSitesByCollector(
+      projectId,
+      paginatedCollectors.map((member) => member.id),
+    );
 
     // Process members to include site count and last visited visit
     const TeamMembersCollectorListType = paginatedCollectors.map((member) => {
-      const siteCount = member.sites ? member.sites.length : 0;
+      const memberSites = sitesByMember.get(member.id) ?? [];
+      const siteCount = memberSites.length;
 
-      // Find the most recent visit
+      // Find the most recent visit the member was at - not one another
+      // collector of the same site did.
       let lastVisitedVisit: Date | null = null;
-      member.sites.forEach((site) => {
+      memberSites.forEach((site) => {
         site.visits.forEach((visit) => {
-          if (visit.visitedAt) {
+          if (visit.visitedAt && wasAtVisit(visit, member.id)) {
             if (!lastVisitedVisit || visit.visitedAt > lastVisitedVisit) {
               lastVisitedVisit = visit.visitedAt;
             }
@@ -252,25 +306,27 @@ export class TeamsService {
       docs: TeamMembersCollectorListType,
       total,
       page: Number(page),
-      limit,
-      totalPages: Math.ceil(total / limit),
+      limit: limit ?? total,
+      totalPages: limit ? Math.ceil(total / limit) : 1,
     };
   }
 
-  // A9: optional trailing `projectId` - see getTeamMembersFieldView above.
+  // Scoped to the route's `:projectId` - see getTeamMembersFieldView above.
   async getTeamActivityOverview(
     query: any,
     teamId: string,
     projectId?: string,
   ): Promise<TeamProgressActivityOverviewResponseData> {
     const { startDate, endDate } = query;
-    const team = await this.teamRepository.findOne({
-      where: {
-        id: teamId,
-        status: StatusType.ACTIVE,
-        ...(projectId ? { projects: { id: projectId } } : {}),
-      },
-    });
+    const team = projectId
+      ? await this.teamRepository.findOne({
+          where: {
+            id: teamId,
+            status: StatusType.ACTIVE,
+            projects: { id: projectId },
+          },
+        })
+      : null;
     // Was `if (team) { ... }` with `team.members.length` read
     // unconditionally below - a not-found team (including one that fails
     // the new project check above) would crash with a null deref instead
@@ -279,7 +335,7 @@ export class TeamsService {
       throw new NotFoundException(`Team not found`);
     }
     const members = await this.userRoleRepository.find({
-      where: { team: teamId },
+      where: { team: teamId, project: projectId },
       relations: [
         'user',
         'user.roles',
@@ -287,16 +343,15 @@ export class TeamsService {
         'user.roles.role.permissions',
       ],
     });
-    team.members = members
-      .map((userRole) => userRole.user)
-      .filter((member) =>
-        checkUserPermissions(member, {
-          subject: Resource.Sample,
-          action: Action.Create,
-        }),
-      );
+    team.members = projectMembersOf(members, projectId).filter((member) =>
+      checkUserPermissions(member, {
+        subject: Resource.Sample,
+        action: Action.Create,
+      }),
+    );
     const whereCondition: any = {
       team: { id: teamId },
+      project: { id: projectId },
     };
     if (startDate && endDate) {
       whereCondition.collectedAt = Between(startDate, endDate);
@@ -308,7 +363,9 @@ export class TeamsService {
     };
   }
 
-  // A9: optional trailing `projectId` - see getTeamMembersFieldView above.
+  // Scoped to the route's `:projectId` - see getTeamMembersFieldView above.
+  // A collector who also works in another project, possibly in another
+  // workspace, must show only this project's sites and visits here.
   async getTeamMembersVisitActivity(
     query: any,
     teamId: string,
@@ -319,30 +376,28 @@ export class TeamsService {
       const currentDate = new Date();
       currentDate.setHours(0, 0, 0, 0);
 
-      const teamWithMembers = await this.teamRepository.findOne({
-        where: projectId
-          ? { id: teamId, projects: { id: projectId } }
-          : { id: teamId },
-      });
+      const teamWithMembers = projectId
+        ? await this.teamRepository.findOne({
+            where: { id: teamId, projects: { id: projectId } },
+          })
+        : null;
       if (!teamWithMembers) {
         throw new NotFoundException(`Team not found`);
       }
       const memberRoles = await this.userRoleRepository.find({
-        where: { team: teamId },
+        where: { team: teamId, project: projectId },
         relations: [
           'user',
           'user.roles',
           'user.roles.role',
           'user.roles.role.permissions',
-          'user.sites',
-          'user.sites.visits',
-          'user.sites.location',
-          'user.sites.location.region',
-          'user.sites.location.region.parentRegion',
         ],
       });
-      teamWithMembers.members = memberRoles.map((userRole) =>
-        scopeUserRolesToProject(userRole.user, undefined),
+      teamWithMembers.members = projectMembersOf(memberRoles, projectId);
+      const sitesByMember = await this.projectSitesByCollector(
+        projectId,
+        teamWithMembers.members.map((member) => member.id),
+        { withLocation: true },
       );
       const members: MembersActivityDataType[] = [];
       for (const users of teamWithMembers?.members) {
@@ -364,7 +419,7 @@ export class TeamsService {
         let totalVisits = 0,
           totalPendingVisits = 0,
           totalOverdueVisits = 0;
-        for (const site of users.sites) {
+        for (const site of sitesByMember.get(users.id) ?? []) {
           for (const visit of site.visits) {
             const visitData: VisitDataForEveryMember = {
               id: '',

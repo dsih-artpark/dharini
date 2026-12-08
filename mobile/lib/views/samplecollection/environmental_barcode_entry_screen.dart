@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:built_value/json_object.dart';
 import 'package:design_system/design_system.dart';
 import 'package:es_client/es_client.dart';
 import 'package:es_platform_mobile/hooks/barcode_validator.dart';
@@ -7,6 +8,7 @@ import 'package:es_platform_mobile/hooks/visit_draft.dart';
 import 'package:es_platform_mobile/hooks/resume_marker.dart';
 import 'package:es_platform_mobile/utils/barcode_utils.dart';
 import 'package:es_platform_mobile/utils/extensions/index.dart';
+import 'package:es_platform_mobile/utils/hive_serialization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
@@ -183,6 +185,35 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
     final barcodeValidator = useBarcodeValidator();
     final restoredSamplesState = useState<List<SampleData>>([]);
 
+    // Tracks which sample types have already had metadata collected.
+    // Seeded from the DTO so that metadata from the initial flow is recognized.
+    Map<String, Map<String, dynamic>> parseEnvMetadata(Object? rawMeta) {
+      if (isClinical) return <String, Map<String, dynamic>>{};
+      if (rawMeta is! Map) return <String, Map<String, dynamic>>{};
+      final entries =
+          rawMeta.entries.where((e) => e.value is Map).map((e) => MapEntry(
+                e.key as String,
+                Map<String, dynamic>.from(e.value as Map),
+              ));
+      return Map<String, Map<String, dynamic>>.fromEntries(entries);
+    }
+
+    final collectedEnvMetadata = useState<Map<String, Map<String, dynamic>>>(
+        parseEnvMetadata(updateVisitDto.environmentalQuestionnaireData?.value));
+
+    // Answers given through "Add More Samples" are kept in the draft under
+    // their own key: the Environmental Data screen rewrites
+    // 'environmentalMetadata' with only the answers given there.
+    void saveAddedEnvMetadata(Map<String, dynamic> draftData) {
+      if (isClinical) return;
+      final answeredBefore =
+          parseEnvMetadata(draftData['environmentalMetadata']);
+      draftData['addedEnvironmentalMetadata'] = {
+        for (final e in collectedEnvMetadata.value.entries)
+          if (!answeredBefore.containsKey(e.key)) e.key: e.value,
+      };
+    }
+
     // Integrating draft saving and pre-population
     final draftController = useVisitDraft(visitId, initialStepIndex: 5);
     useResumeMarker(
@@ -219,6 +250,10 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
                 '[EnvironmentalBarcodeEntryScreen] Error restoring samples fallback: $e');
           }
         }
+        collectedEnvMetadata.value = {
+          ...parseEnvMetadata(data['addedEnvironmentalMetadata']),
+          ...collectedEnvMetadata.value,
+        };
         final draftKey = 'sampleGroups_${currentFlow ?? "Environmental"}';
         if (!isNewAnimal && data[draftKey] != null) {
           try {
@@ -331,27 +366,11 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
                       .toList(),
                 })
             .toList();
+        saveAddedEnvMetadata(currentData);
         draftController.updateDraft(currentData, 5);
       }
       return null;
     }, [hasRestored.value, groups.value]);
-
-    // Tracks which sample types have already had metadata collected.
-    // Seeded from the DTO so that metadata from the initial flow is recognized.
-    Map<String, Map<String, dynamic>> _seedEnvMetadata() {
-      if (isClinical) return <String, Map<String, dynamic>>{};
-      final rawMeta = updateVisitDto.environmentalQuestionnaireData?.value;
-      if (rawMeta is! Map) return <String, Map<String, dynamic>>{};
-      final entries =
-          rawMeta.entries.where((e) => e.value is Map).map((e) => MapEntry(
-                e.key as String,
-                Map<String, dynamic>.from(e.value as Map),
-              ));
-      return Map<String, Map<String, dynamic>>.fromEntries(entries);
-    }
-
-    final collectedEnvMetadata =
-        useState<Map<String, Map<String, dynamic>>>(_seedEnvMetadata());
 
     // Memoize derivative stats to avoid O(N) work on every rebuild.
     final stats = useMemoized(() {
@@ -449,9 +468,10 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
           .map((e) => e.value.copyWith(barcode: newBarcodes[e.key]))
           .toList();
 
+      // Compared lowercased: "Qwer" duplicates "qwer".
       final existingBarcodes = <String>{};
       for (final s in existingSamples) {
-        if (s.barcode.isNotEmpty) existingBarcodes.add(s.barcode);
+        if (s.barcode.isNotEmpty) existingBarcodes.add(s.barcode.toLowerCase());
       }
 
       // Get barcodes from other groups (excluding the group being generated)
@@ -460,15 +480,19 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
         if (i == groupIndex) continue;
         final g = groups.value[i];
         for (final s in g.samples) {
-          if (s.barcode.isNotEmpty) otherGroupsBarcodes.add(s.barcode);
+          if (s.barcode.isNotEmpty) {
+            otherGroupsBarcodes.add(s.barcode.toLowerCase());
+          }
           for (final r in s.replicateBarcodes) {
-            if (r.isNotEmpty) otherGroupsBarcodes.add(r);
+            if (r.isNotEmpty) otherGroupsBarcodes.add(r.toLowerCase());
           }
         }
       }
 
       final duplicate = newBarcodes.firstWhere(
-        (b) => existingBarcodes.contains(b) || otherGroupsBarcodes.contains(b),
+        (b) =>
+            existingBarcodes.contains(b.toLowerCase()) ||
+            otherGroupsBarcodes.contains(b.toLowerCase()),
         orElse: () => '',
       );
 
@@ -676,6 +700,9 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
           }
 
           final allSampleData = <SampleData>[];
+          // Recorded so the review screen lists clinical samples as clinical
+          // even when no animal tag or bird ID was entered.
+          final flowType = isClinical ? 'Clinical' : 'Environmental';
           for (final g in groups.value) {
             for (final s in g.samples) {
               if (s.barcode.isEmpty) continue;
@@ -702,6 +729,7 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
                 quantity: s.quantity,
                 unit: s.unit,
                 metadata: sampleMeta.isNotEmpty ? sampleMeta : null,
+                flowType: flowType,
               ));
               for (final r in s.replicateBarcodes.where((r) => r.isNotEmpty)) {
                 allSampleData.add(SampleData(
@@ -716,6 +744,7 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
                   quantity: s.quantity,
                   unit: s.unit,
                   metadata: sampleMeta.isNotEmpty ? sampleMeta : null,
+                  flowType: flowType,
                 ));
               }
             }
@@ -725,6 +754,12 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
               ? existingSamples
               : restoredSamplesState.value;
           final combined = [...activeExisting, ...allSampleData];
+
+          final updatedDto = collectedEnvMetadata.value.isEmpty
+              ? updateVisitDto
+              : updateVisitDto.rebuild((b) => b
+                ..environmentalQuestionnaireData =
+                    JsonObject(collectedEnvMetadata.value));
 
           print(
               '[EnvironmentalBarcodeEntryScreen] Proceed clicked. Saving barcodes and group state immediately.');
@@ -754,6 +789,15 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
             // Save combined samples list to draft so it survives app crashes/restarts
             currentData['samples'] = combined.map((s) => s.toJson()).toList();
 
+            saveAddedEnvMetadata(currentData);
+            final serializedDto = HiveSerialization.serializeBuiltValue(
+              UpdateVisitDto.serializer,
+              updatedDto,
+            );
+            if (serializedDto != null) {
+              currentData['updateVisitDto'] = serializedDto;
+            }
+
             await draftController.updateDraftImmediate(currentData, 5);
             print(
                 '[EnvironmentalBarcodeEntryScreen] Immediate draft save completed successfully!');
@@ -762,7 +806,7 @@ class EnvironmentalBarcodeEntryScreen extends HookWidget {
           if (context.mounted) {
             context.push('/NextActionScreen', extra: {
               'visitId': visitId,
-              'updateVisitDto': updateVisitDto,
+              'updateVisitDto': updatedDto,
               'visitDetails': visitDetails,
               'collectionType':
                   collectionType ?? (isClinical ? 'Clinical' : 'Environmental'),

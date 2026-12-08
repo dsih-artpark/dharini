@@ -1,9 +1,10 @@
 /**
  * GeoLens Data Seeder
  *
- * Seeds the bio_wetlands, bio_poultry_farms, bio_cattle_markets, and
- * bio_water_boundaries tables from the CSV/GeoJSON files in src/seeder/data/,
- * plus the folder named by GEOLENS_DATA_DIR when that is set.
+ * Seeds the bio_wetlands, bio_poultry_farms, bio_cattle_markets,
+ * bio_livestock_census, bio_livestock_census_areas and bio_water_boundaries
+ * tables from the CSV/GeoJSON files in src/seeder/data/, plus the folder named
+ * by GEOLENS_DATA_DIR when that is set.
  *
  * Runs automatically in the background after the API starts listening (see
  * main.ts). To run it by hand:
@@ -25,7 +26,8 @@ const DATA_DIR = path.resolve(process.cwd(), 'src/seeder/data');
 /**
  * Optional second source folder, set with GEOLENS_DATA_DIR. It is searched
  * before DATA_DIR, so a deployment can supply files that are not in the image
- * (the poultry-farm and cattle-market lists) by mounting a folder, and can
+ * (the poultry-farm, cattle-market and livestock-census lists) by mounting a
+ * folder, and can
  * also replace a bundled file. Unset by default.
  */
 const EXTRA_DATA_DIR = process.env.GEOLENS_DATA_DIR?.trim()
@@ -434,7 +436,195 @@ async function seedCattleMarkets(ds: DataSource): Promise<void> {
   });
 }
 
-// ─── 4. Seed Water Boundaries (GeoJSON) ─────────────────────────────────────
+// ─── 4. Seed Livestock Census ───────────────────────────────────────────────
+const LIVESTOCK_CENSUS_FILE = '20th-livestock-census-district-level.csv';
+
+/** Source columns read, by header name, so their order in the file is free. */
+const LIVESTOCK_CENSUS_COLUMNS = [
+  'year',
+  'state.lgd_code',
+  'state.name',
+  'district.lgd_code',
+  'district.name',
+  'locality',
+  'sex',
+  'species',
+  'count',
+] as const;
+
+async function seedLivestockCensus(ds: DataSource): Promise<void> {
+  const source = resolveSource(LIVESTOCK_CENSUS_FILE);
+  if (!source) {
+    console.log(
+      `  ⚠ ${LIVESTOCK_CENSUS_FILE}(.gz) not found in ${searchedDirs()}, skipping.`,
+    );
+    return;
+  }
+
+  await seedTableOnce(ds, 'bio_livestock_census', async (query) => {
+    console.log(`  📄 Reading ${path.basename(source.path)}...`);
+    const content = readSourceText(source);
+    const lines = content.split(/\r?\n/).filter((l) => l.trim());
+    console.log(`  📊 ${lines.length - 1} rows to insert...`);
+
+    const header = parseCsvLine(lines[0] || '');
+    const col = Object.fromEntries(
+      LIVESTOCK_CENSUS_COLUMNS.map((name) => [name, header.indexOf(name)]),
+    ) as Record<(typeof LIVESTOCK_CENSUS_COLUMNS)[number], number>;
+    const missing = LIVESTOCK_CENSUS_COLUMNS.filter((name) => col[name] < 0);
+    if (missing.length) {
+      // Thrown inside the transaction: nothing is written, and the layer is
+      // reported as failed rather than silently loading the wrong columns.
+      throw new Error(
+        `${LIVESTOCK_CENSUS_FILE} is missing column(s): ${missing.join(', ')}`,
+      );
+    }
+
+    const BATCH = 1000;
+    let inserted = 0;
+    let skipped = 0;
+
+    for (let i = 1; i < lines.length; i += BATCH) {
+      const batch = lines.slice(i, i + BATCH);
+      const values: string[] = [];
+      const params: any[] = [];
+      let paramIdx = 1;
+
+      for (const line of batch) {
+        const cols = parseCsvLine(line);
+        const get = (name: (typeof LIVESTOCK_CENSUS_COLUMNS)[number]) =>
+          (cols[col[name]] || '').trim();
+
+        const year = Number(get('year'));
+        const count = Number(get('count'));
+        const lgdDistrictCode = get('district.lgd_code').substring(0, 10);
+        const locality = get('locality').toLowerCase().substring(0, 10);
+        const sex = get('sex').toLowerCase().substring(0, 10);
+        const species = get('species').toLowerCase().substring(0, 20);
+        if (
+          !Number.isInteger(year) ||
+          !Number.isInteger(count) ||
+          count < 0 ||
+          !lgdDistrictCode ||
+          !locality ||
+          !sex ||
+          !species
+        ) {
+          skipped++;
+          continue;
+        }
+
+        values.push(
+          `($${paramIdx++}, $${paramIdx++}, $${paramIdx++}, $${paramIdx++}, $${paramIdx++}, $${paramIdx++}, $${paramIdx++}, $${paramIdx++}, $${paramIdx++})`,
+        );
+        params.push(
+          year,
+          get('state.lgd_code').substring(0, 10),
+          get('state.name').substring(0, 100),
+          lgdDistrictCode,
+          get('district.name').substring(0, 100),
+          locality,
+          sex,
+          species,
+          count,
+        );
+      }
+
+      if (values.length > 0) {
+        await query(
+          `INSERT INTO bio_livestock_census ("censusYear", "lgdStateCode", "stateName", "lgdDistrictCode", "districtName", locality, sex, species, count)
+         VALUES ${values.join(', ')}`,
+          params,
+        );
+        inserted += values.length;
+      }
+    }
+    console.log(
+      `  ✅ Seeded ${inserted} livestock census rows${skipped ? ` (${skipped} rows skipped).` : '.'}`,
+    );
+  });
+}
+
+// ─── 5. Seed Livestock Census Areas ─────────────────────────────────────────
+const LIVESTOCK_AREAS_FILE = 'livestock-census-district-areas.csv';
+
+/** Source columns read, by header name. `note` may be empty. */
+const LIVESTOCK_AREAS_COLUMNS = [
+  'year',
+  'district.lgd_code',
+  'area_sq_km',
+  'note',
+] as const;
+
+/** The district areas behind the census layer's density view (optional). */
+async function seedLivestockCensusAreas(ds: DataSource): Promise<void> {
+  const source = resolveSource(LIVESTOCK_AREAS_FILE);
+  if (!source) {
+    console.log(
+      `  ⚠ ${LIVESTOCK_AREAS_FILE}(.gz) not found in ${searchedDirs()}, skipping.`,
+    );
+    return;
+  }
+
+  await seedTableOnce(ds, 'bio_livestock_census_areas', async (query) => {
+    console.log(`  📄 Reading ${path.basename(source.path)}...`);
+    const lines = readSourceText(source)
+      .split(/\r?\n/)
+      .filter((l) => l.trim());
+
+    const header = parseCsvLine(lines[0] || '');
+    const missing = LIVESTOCK_AREAS_COLUMNS.filter((c) => !header.includes(c));
+    if (missing.length) {
+      throw new Error(
+        `${LIVESTOCK_AREAS_FILE} is missing column(s): ${missing.join(', ')}`,
+      );
+    }
+    const [yearCol, districtCol, areaCol, noteCol] =
+      LIVESTOCK_AREAS_COLUMNS.map((c) => header.indexOf(c));
+
+    // One row per district (under 800), so a single insert is enough
+    const values: string[] = [];
+    const params: any[] = [];
+    let skipped = 0;
+    for (const line of lines.slice(1)) {
+      const cols = parseCsvLine(line);
+      const year = Number(cols[yearCol]);
+      const lgdDistrictCode = (cols[districtCol] || '').substring(0, 10);
+      const areaSqKm = Number(cols[areaCol]);
+      // An area of 0 would make the density infinite
+      if (
+        !Number.isInteger(year) ||
+        !lgdDistrictCode ||
+        !Number.isFinite(areaSqKm) ||
+        areaSqKm <= 0
+      ) {
+        skipped++;
+        continue;
+      }
+      const n = params.length;
+      values.push(`($${n + 1}, $${n + 2}, $${n + 3}, $${n + 4})`);
+      params.push(
+        year,
+        lgdDistrictCode,
+        areaSqKm,
+        (cols[noteCol] || '').substring(0, 255) || null,
+      );
+    }
+
+    if (values.length > 0) {
+      await query(
+        `INSERT INTO bio_livestock_census_areas ("censusYear", "lgdDistrictCode", "areaSqKm", note)
+         VALUES ${values.join(', ')}`,
+        params,
+      );
+    }
+    console.log(
+      `  ✅ Seeded ${values.length} livestock census district areas${skipped ? ` (${skipped} rows skipped).` : '.'}`,
+    );
+  });
+}
+
+// ─── 6. Seed Water Boundaries (GeoJSON) ─────────────────────────────────────
 async function seedWaterBoundaries(ds: DataSource): Promise<void> {
   const source = resolveSource('india_natural_water_only.geojson');
   if (!source) {
@@ -549,6 +739,8 @@ const LAYERS: [label: string, seed: (ds: DataSource) => Promise<void>][] = [
   ['Wetlands', seedWetlands],
   ['Poultry Farms', seedPoultryFarms],
   ['Cattle Markets', seedCattleMarkets],
+  ['Livestock Census', seedLivestockCensus],
+  ['Livestock Census Areas', seedLivestockCensusAreas],
   ['Water Boundaries', seedWaterBoundaries],
 ];
 

@@ -61,6 +61,8 @@ class SyncServiceProvider extends HookWidget {
           debugPrint(
               '[SyncServiceProvider] Network restored — triggering sync');
           syncService.sync();
+          // Offline, this list may be an old copy or only the logged-in user.
+          queryClient.invalidateQueries(QueryKeys.collectors(projectId));
         }
       });
 

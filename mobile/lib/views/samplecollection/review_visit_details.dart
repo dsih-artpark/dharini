@@ -9,6 +9,7 @@ import 'package:collection/collection.dart';
 import 'package:design_system/design_system.dart';
 import 'package:es_client/es_client.dart';
 import 'package:es_platform_mobile/hooks/auth.dart';
+import 'package:es_platform_mobile/hooks/barcode_validator.dart';
 import 'package:es_platform_mobile/models/pending_submission.dart';
 import 'package:es_platform_mobile/providers/connectivity_provider.dart';
 import 'package:es_platform_mobile/providers/sync_service_provider.dart';
@@ -17,6 +18,7 @@ import 'package:es_platform_mobile/services/database_service.dart';
 import 'package:es_platform_mobile/services/visit_draft_repository.dart';
 import 'package:es_platform_mobile/hooks/visit_draft.dart';
 import 'package:es_platform_mobile/utils/hive_serialization.dart';
+import 'package:es_platform_mobile/utils/visited_by.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:fquery/fquery.dart';
@@ -25,6 +27,7 @@ import 'package:hive/hive.dart';
 
 import '../../utils/api_cache.dart';
 import '../../utils/tenant_roles.dart';
+import 'models/review_sample_groups.dart';
 import 'models/sample_data.dart';
 import 'package:es_platform_mobile/managers/location_manager.dart';
 import 'package:es_platform_mobile/hooks/species.dart';
@@ -123,6 +126,9 @@ class ReviewVisitDetails extends HookWidget {
 
     final sitesData = useSites().data;
     final resolvedSite = useState<SiteResponseData?>(null);
+    // The site's other collectors this collector ticked as having been at
+    // the visit with them. The submitter is always one of its visitors.
+    final tickedVisitorIds = useState<Set<String>>(<String>{});
 
     useEffect(() {
       final inMemorySite =
@@ -158,23 +164,37 @@ class ReviewVisitDetails extends HookWidget {
       return null;
     }, [sitesData, visit.site.id]);
 
-    useEffect(() {
-      Future.microtask(() async {
-        // ignore: use_build_context_synchronously
-        if (!context.mounted) return;
-        final position = await LocationManager.ensureLocation(context);
-        if (position == null) {
-          return;
-        }
+    final isFetchingLocation = useState<bool>(true);
 
+    // ensureLocation tells the user why when it returns null; the submit
+    // button then offers a retry instead of waiting forever.
+    Future<void> fetchLocation() async {
+      if (!context.mounted) return;
+      isFetchingLocation.value = true;
+      final position = await LocationManager.ensureLocation(context);
+      if (!context.mounted) return;
+      if (position != null) {
         latitude.value = position.latitude;
         longitude.value = position.longitude;
-      });
+      }
+      isFetchingLocation.value = false;
+    }
+
+    useEffect(() {
+      Future.microtask(fetchLocation);
       return null;
     }, []);
 
     // Helper to check if GPS coordinates are available
     final hasCoords = latitude.value != null && longitude.value != null;
+
+    // The site's collectors, from the site as loaded online or from the
+    // offline cache, for the "Visited by" checklist.
+    final siteCollectors =
+        resolvedSite.value?.collectionCollectors?.toList() ?? const <User>[];
+    final otherCollectors = siteCollectors
+        .where((collector) => collector.id != profile.data?.id)
+        .toList();
 
     // Add loading state
     // if (visitDetails.isLoading || project.isLoading || profile.isLoading) {
@@ -504,7 +524,14 @@ class ReviewVisitDetails extends HookWidget {
     //   }
     // }, [visit, project, submitVisitMutation, samples, visitId, profile.data]);
 
+    final barcodeValidator = useBarcodeValidator();
+    // Set while a submission runs: the barcode check can take a while on a
+    // slow network, so the button spins and a second tap is ignored.
+    final isSubmitting = useState<bool>(false);
+
     final handleSubmitVisit = useCallback(() async {
+      if (isSubmitting.value) return;
+      isSubmitting.value = true;
       try {
         // The team a visit is attributed to is a property of the submitting
         // collector's role in this project, not the legacy global
@@ -521,6 +548,33 @@ class ReviewVisitDetails extends HookWidget {
                   'Unable to submit visit: you are not assigned to a team '
                   'for this project. Contact your administrator.',
                 ),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+          return;
+        }
+
+        // Each sample needs its own barcode, ignoring case ("Feedi" and
+        // "feedi" are the same): within this visit, and - when online - in
+        // the project. Checked before the visit is queued, as a refusal from
+        // the server only arrives after the collector has moved on.
+        final barcodes = samples
+            .map((sample) => sample.barcode.trim())
+            .where((barcode) => barcode.isNotEmpty)
+            .toList();
+        final seenBarcodes = <String>{};
+        final repeatedBarcode = barcodes.firstWhereOrNull(
+            (barcode) => !seenBarcodes.add(barcode.toLowerCase()));
+        final barcodeError = repeatedBarcode != null
+            ? 'Barcode "$repeatedBarcode" is used for more than one sample '
+                'in this visit. Each sample needs its own barcode.'
+            : await barcodeValidator.validateBatch(barcodes);
+        if (barcodeError != null) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(barcodeError),
                 backgroundColor: Colors.red,
               ),
             );
@@ -579,7 +633,14 @@ class ReviewVisitDetails extends HookWidget {
           'originalVisitId': visit.id,
           'siteId': resolvedSiteId,
           'originalSiteId': visit.site.id,
-          'visitedBy': profile.data?.id,
+          // The submitter first, then the site's collectors they ticked.
+          'visitedBy': profile.data == null
+              ? <String>[]
+              : submissionVisitorIds(
+                  profile.data!.id,
+                  siteCollectors,
+                  tickedVisitorIds.value,
+                ),
           'projectId': project.data?.id,
           'teamId': teamId,
           'isCompleted': true,
@@ -589,6 +650,8 @@ class ReviewVisitDetails extends HookWidget {
           'suspectDiseaseData': formattedSuspectDiseaseData,
           'diseaseQuestionnaireData':
               updateVisitDto.diseaseQuestionnaireData?.value,
+          'environmentalQuestionnaireData':
+              updateVisitDto.environmentalQuestionnaireData?.value,
           'latitude': latitude.value,
           'longitude': longitude.value,
           'visitStartedAt':
@@ -638,6 +701,29 @@ class ReviewVisitDetails extends HookWidget {
         );
         await DatabaseService.savePendingSubmission(pendingSubmission);
 
+        // The backend records the submitter and the collectors they ticked
+        // as visitedBy; mirror that on the locally cached completed visit so
+        // the completed screens show who actually visited, not the assigned
+        // collector, before it syncs.
+        final submitter = profile.data;
+        final submittedBy = submitter == null
+            ? null
+            : User((b) => b
+              ..id = submitter.id
+              ..firstName = submitter.firstName
+              ..lastName = submitter.lastName
+              ..email = submitter.email
+              ..profilePicture = submitter.profilePicture
+              ..designation = submitter.designation
+              ..contactNumber = submitter.contactNumber
+              ..address = submitter.address);
+        final visitedBy = BuiltList<User>([
+          if (submittedBy != null) submittedBy,
+          ...siteCollectors.where((collector) =>
+              collector.id != submittedBy?.id &&
+              tickedVisitorIds.value.contains(collector.id)),
+        ]);
+
         // Update query cache
         final upcomingKey = QueryKeys.scheduledVisits(
           projectId,
@@ -663,6 +749,7 @@ class ReviewVisitDetails extends HookWidget {
               (b) => b
                 ..visitStatus = VisitStatus.completed
                 ..visitedAt = DateTime.now().toUtc()
+                ..visitedBy = visitedBy.toBuilder()
                 ..samples = convertSamplesToVisitSamples(samples),
             );
             return old == null ? [completedVisit] : [completedVisit, ...old];
@@ -681,6 +768,7 @@ class ReviewVisitDetails extends HookWidget {
             visit.rebuild((b) => b
               ..visitStatus = VisitStatus.completed
               ..visitedAt = DateTime.now().toUtc()
+              ..visitedBy = visitedBy.toBuilder()
               ..samples = convertSamplesToVisitSamples(samples)),
           );
           if (serializedVisit != null) {
@@ -703,15 +791,15 @@ class ReviewVisitDetails extends HookWidget {
           final scaffoldMessenger = ScaffoldMessenger.of(context);
           context.syncService.sync().then((result) async {
             debugPrint("Sync results: $result");
-            final msg = result.success
-                ? 'Visit submitted successfully'
-                : 'Visit submission failed: ${result.error ?? ""}';
-            final color = result.success ? Colors.green : Colors.red;
+            // The success screen already says the visit was saved; only a
+            // failure needs a message.
+            if (result.success) return;
             try {
               scaffoldMessenger.showSnackBar(
                 SnackBar(
-                    content: Text(msg),
-                    backgroundColor: color,
+                    content: Text(
+                        'Visit submission failed: ${result.error ?? ""}'),
+                    backgroundColor: Colors.red,
                     duration: const Duration(seconds: 5)),
               );
             } catch (e) {
@@ -721,18 +809,16 @@ class ReviewVisitDetails extends HookWidget {
           });
         }
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              networkStatus == NetworkStatus.online
-                  ? 'Visit saved. Syncing in background...'
-                  : 'Visit saved locally. Will sync when online.',
+        // Offline only: the success screen doesn't say the visit is still
+        // waiting to be sent.
+        if (networkStatus != NetworkStatus.online) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Visit saved locally. Will sync when online.'),
+              backgroundColor: Colors.orange,
             ),
-            backgroundColor: networkStatus == NetworkStatus.online
-                ? Colors.green
-                : Colors.orange,
-          ),
-        );
+          );
+        }
 
         final uniqueSampleTypes =
             samples.map((s) => s.sampleName).toSet().toList();
@@ -800,6 +886,7 @@ class ReviewVisitDetails extends HookWidget {
               (b) => b
                 ..visitStatus = VisitStatus.completed
                 ..visitedAt = DateTime.now().toUtc()
+                ..visitedBy = visitedBy.toBuilder()
                 ..samples = convertSamplesToVisitSamples(samples),
             ),
           );
@@ -825,8 +912,18 @@ class ReviewVisitDetails extends HookWidget {
             backgroundColor: Colors.red,
           ),
         );
+      } finally {
+        if (context.mounted) isSubmitting.value = false;
       }
-    }, [visit, project, submitVisitMutation, samples, visitId, profile.data]);
+    }, [
+      visit,
+      project,
+      submitVisitMutation,
+      samples,
+      visitId,
+      profile.data,
+      barcodeValidator,
+    ]);
 
     // Define the builder functions at the top level of build
 
@@ -941,6 +1038,37 @@ class ReviewVisitDetails extends HookWidget {
       );
     }
 
+    // One row of the "Visited by" checklist. Without [onChanged] the box is
+    // locked, as the submitter's own is.
+    Widget buildVisitorCheckbox({
+      required String name,
+      required String subtitle,
+      required bool value,
+      ValueChanged<bool?>? onChanged,
+    }) =>
+        CheckboxListTile(
+          value: value,
+          onChanged: onChanged,
+          controlAffinity: ListTileControlAffinity.leading,
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          activeColor: AppColors.primaryLight,
+          title: Text(
+            name,
+            style: AppTypography.textTheme.bodyB2SemiBold.copyWith(
+              color: AppColors.textStrong,
+            ),
+          ),
+          subtitle: subtitle.isEmpty
+              ? null
+              : Text(
+                  subtitle,
+                  style: AppTypography.textTheme.bodyB3Regular.copyWith(
+                    color: AppColors.textWeak,
+                  ),
+                ),
+        );
+
     Widget buildVisitorCard(String initials, String name, String email) =>
         Container(
           padding: const EdgeInsets.all(16),
@@ -994,47 +1122,7 @@ class ReviewVisitDetails extends HookWidget {
           ),
         );
 
-    Map<String, List<SampleData>> _groupSamplesByAnimal(
-        List<SampleData> samples) {
-      final Map<String, List<SampleData>> groups = {};
-      for (var sample in samples) {
-        // Show all unique barcodes in review
-        if (sample.originalSampleBarcode != sample.barcode &&
-            sample.originalSampleBarcode.isNotEmpty) {
-          // It's a replicate
-        }
-
-        final metadata = sample.metadata != null
-            ? Map<String, dynamic>.from(sample.metadata!)
-            : <String, dynamic>{};
-        final animalMeta = metadata['animalMetadata'] != null
-            ? Map<String, dynamic>.from(metadata['animalMetadata'] as Map)
-            : null;
-
-        // Try to get animal ID from nested or top level metadata
-        final String? animalId = (animalMeta != null
-                ? (animalMeta['animalTagId'] ?? animalMeta['birdId'])
-                : (metadata['animalTagId'] ?? metadata['birdId']))
-            ?.toString();
-
-        if (animalId != null && animalId.trim().isNotEmpty) {
-          groups.putIfAbsent(animalId, () => []).add(sample);
-        } else {
-          // If it lacks an animal identifier, check if it's explicitly environmental
-          // or just fallback to environmental bucket.
-          groups.putIfAbsent('Environmental', () => []).add(sample);
-        }
-      }
-      return groups;
-    }
-
-    int _getAnimalIndex(String animalId, List<SampleData> samples) {
-      final ids = _groupSamplesByAnimal(samples)
-          .keys
-          .where((k) => k != 'Environmental')
-          .toList();
-      return ids.indexOf(animalId) + 1;
-    }
+    final sampleGroups = groupReviewSamples(samples);
 
     Widget _buildSampleRow(SampleData sample) {
       final photoCount = sample.photos.length;
@@ -1447,9 +1535,13 @@ class ReviewVisitDetails extends HookWidget {
           ],
         ),
         child: ElevatedButton(
-          onPressed: hasCoords ? handleSubmitVisit : null,
+          onPressed: hasCoords
+              ? handleSubmitVisit
+              : isFetchingLocation.value
+                  ? null
+                  : fetchLocation,
           style: ElevatedButton.styleFrom(
-            backgroundColor: hasCoords
+            backgroundColor: hasCoords || !isFetchingLocation.value
                 ? AppColors.primaryLight
                 : AppColors.primaryLight.withOpacity(0.5),
             padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1457,35 +1549,41 @@ class ReviewVisitDetails extends HookWidget {
               borderRadius: BorderRadius.circular(8),
             ),
           ),
-          child: submitVisitMutation.isPending
+          child: submitVisitMutation.isPending || isSubmitting.value
               ? const CircularProgressIndicator(color: Colors.white)
-              : !hasCoords
-                  ? Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Fetching Location...',
-                          style: AppTypography.textTheme.buttonSmall.copyWith(
-                            color: AppColors.white,
-                          ),
-                        ),
-                      ],
-                    )
-                  : Text(
+              : hasCoords
+                  ? Text(
                       'Submit Visit',
                       style: AppTypography.textTheme.buttonSmall.copyWith(
                         color: AppColors.white,
                       ),
-                    ),
+                    )
+                  : isFetchingLocation.value
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'Fetching Location...',
+                              style: AppTypography.textTheme.buttonSmall
+                                  .copyWith(color: AppColors.white),
+                            ),
+                          ],
+                        )
+                      : Text(
+                          'Location unavailable - Tap to retry',
+                          style: AppTypography.textTheme.buttonSmall.copyWith(
+                            color: AppColors.white,
+                          ),
+                        ),
         ),
       ),
       body: SingleChildScrollView(
@@ -1525,23 +1623,13 @@ class ReviewVisitDetails extends HookWidget {
             buildDiseaseHerdInfoCard(),
 
             // Clinical Samples Logic
-            if (_groupSamplesByAnimal(samples)
-                .keys
-                .any((k) => k != 'Environmental')) ...[
+            if (sampleGroups.animals.isNotEmpty) ...[
               _buildSmallHeading('Clinical Samples'),
-              ..._groupSamplesByAnimal(samples)
-                  .entries
-                  .where((e) => e.key != 'Environmental')
-                  .map((entry) {
-                final animalId = entry.key;
-                final animalSamples = entry.value;
-                final metadata = animalSamples.first.metadata != null
-                    ? Map<String, dynamic>.from(animalSamples.first.metadata!)
-                    : <String, dynamic>{};
-                final animalMeta = metadata['animalMetadata'] != null
-                    ? Map<String, dynamic>.from(
-                        metadata['animalMetadata'] as Map)
-                    : metadata;
+              ...sampleGroups.animals.indexed.map((entry) {
+                final (index, animal) = entry;
+                final animalSamples = animal.samples;
+                final animalMeta = animalDetailsOf(animalSamples.first) ??
+                    <String, dynamic>{};
                 final fever = animalMeta['feverObserved'] == true;
 
                 final speciesId =
@@ -1592,7 +1680,7 @@ class ReviewVisitDetails extends HookWidget {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Animal ${_getAnimalIndex(animalId, samples)} — $animalId',
+                            'Animal ${index + 1} — ${animal.displayId ?? 'No tag ID'}',
                             style:
                                 AppTypography.textTheme.bodyB2SemiBold.copyWith(
                               color: AppColors.textStrong,
@@ -1637,8 +1725,7 @@ class ReviewVisitDetails extends HookWidget {
             ],
 
             // Environmental Samples Logic
-            if (_groupSamplesByAnimal(samples)
-                .containsKey('Environmental')) ...[
+            if (sampleGroups.environmental.isNotEmpty) ...[
               _buildSmallHeading('Environmental Samples'),
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1650,7 +1737,7 @@ class ReviewVisitDetails extends HookWidget {
                       Border.all(color: AppColors.strokeWeak.withOpacity(0.5)),
                 ),
                 child: Column(
-                  children: _groupSamplesByAnimal(samples)['Environmental']!
+                  children: sampleGroups.environmental
                       .map((sample) => _buildSampleRow(sample))
                       .toList(),
                 ),
@@ -1752,7 +1839,7 @@ class ReviewVisitDetails extends HookWidget {
                     _buildSectionHeader(
                         Icons.person_pin_outlined, 'Visited by'),
                     const SizedBox(height: 20),
-                    if (profile.data != null)
+                    if (profile.data != null && otherCollectors.isEmpty)
                       buildVisitorCard(
                         (profile.data!.lastName?.isNotEmpty == true)
                             ? profile.data!.lastName!
@@ -1762,6 +1849,41 @@ class ReviewVisitDetails extends HookWidget {
                         '${profile.data!.firstName ?? ''} ${profile.data!.lastName ?? ''}',
                         profile.data!.email ?? '',
                       ),
+                    // With other collectors on the site, the submitter ticks
+                    // whoever was at the visit with them. The submitter is
+                    // always one of its visitors, so their own box is locked.
+                    if (profile.data != null && otherCollectors.isNotEmpty) ...[
+                      Text(
+                        'Select everyone who was at this visit',
+                        style: AppTypography.textTheme.bodyB3Regular.copyWith(
+                          color: AppColors.textWeak,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      buildVisitorCheckbox(
+                        name:
+                            '${profile.data!.firstName ?? ''} ${profile.data!.lastName ?? ''}'
+                                .trim(),
+                        subtitle: 'You',
+                        value: true,
+                      ),
+                      ...otherCollectors.map(
+                        (collector) => buildVisitorCheckbox(
+                          name: visitorName(collector),
+                          subtitle: collector.email ?? '',
+                          value: tickedVisitorIds.value.contains(collector.id),
+                          onChanged: (ticked) {
+                            final next = {...tickedVisitorIds.value};
+                            if (ticked == true) {
+                              next.add(collector.id);
+                            } else {
+                              next.remove(collector.id);
+                            }
+                            tickedVisitorIds.value = next;
+                          },
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

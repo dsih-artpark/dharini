@@ -130,7 +130,7 @@ You can rename the workspace under **Settings**, then **Settings**, using **Rena
 ### Creating a Site
 
 1. Open the project and select **Create Site**.
-2. Enter the site details: the site name, the diseases monitored, the farm type and sub-type, the **Name of Owner / Caretaker**, **Phone Number**, and **No. of Workers**.
+2. Enter the site details: the site name, the diseases monitored, the farm type and sub-type, the **Name of Owner / Caretaker**, and **Phone Number**.
 3. Enter the address (you can search for it) and state, district and pincode, and the latitude and longitude. Select **Edit Map Region** to adjust the location on the map.
 4. Select **Proceed**.
 5. Set the **Collection Plan**:

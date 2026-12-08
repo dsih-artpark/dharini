@@ -19,11 +19,12 @@ part 'update_visit_on_submit_dto.g.dart';
 /// * [siteId] - site id
 /// * [projectId] - project id
 /// * [teamId] - team id
-/// * [visitedBy] - team member id
+/// * [visitedBy] - IDs of the users who were at the visit, the submitter first. The others are recorded if they are members of a team in the project. A single id is also accepted.
 /// * [photos] - file path
 /// * [comment] - comment
 /// * [suspectDiseaseData] - This data is updating result of test result for disease
 /// * [diseaseQuestionnaireData] - Disease questionnaire responses grouped by disease shortName
+/// * [environmentalQuestionnaireData] - Environmental questionnaire responses
 /// * [latitude] - Latitude of location where visit was completed
 /// * [longitude] - Longitude of location where visit was completed
 /// * [visitedAt] 
@@ -50,9 +51,9 @@ abstract class UpdateVisitOnSubmitDto implements Built<UpdateVisitOnSubmitDto, U
   @BuiltValueField(wireName: r'teamId')
   String? get teamId;
 
-  /// team member id
+  /// IDs of the users who were at the visit, the submitter first. The others are recorded if they are members of a team in the project. A single id is also accepted.
   @BuiltValueField(wireName: r'visitedBy')
-  String? get visitedBy;
+  BuiltList<String>? get visitedBy;
 
   /// file path
   @BuiltValueField(wireName: r'photos')
@@ -69,6 +70,10 @@ abstract class UpdateVisitOnSubmitDto implements Built<UpdateVisitOnSubmitDto, U
   /// Disease questionnaire responses grouped by disease shortName
   @BuiltValueField(wireName: r'diseaseQuestionnaireData')
   JsonObject? get diseaseQuestionnaireData;
+
+  /// Environmental questionnaire responses
+  @BuiltValueField(wireName: r'environmentalQuestionnaireData')
+  JsonObject? get environmentalQuestionnaireData;
 
   /// Latitude of location where visit was completed
   @BuiltValueField(wireName: r'latitude')
@@ -144,7 +149,7 @@ class _$UpdateVisitOnSubmitDtoSerializer implements PrimitiveSerializer<UpdateVi
       yield r'visitedBy';
       yield serializers.serialize(
         object.visitedBy,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType(BuiltList, [FullType(String)]),
       );
     }
     if (object.photos != null) {
@@ -172,6 +177,13 @@ class _$UpdateVisitOnSubmitDtoSerializer implements PrimitiveSerializer<UpdateVi
       yield r'diseaseQuestionnaireData';
       yield serializers.serialize(
         object.diseaseQuestionnaireData,
+        specifiedType: const FullType(JsonObject),
+      );
+    }
+    if (object.environmentalQuestionnaireData != null) {
+      yield r'environmentalQuestionnaireData';
+      yield serializers.serialize(
+        object.environmentalQuestionnaireData,
         specifiedType: const FullType(JsonObject),
       );
     }
@@ -266,10 +278,10 @@ class _$UpdateVisitOnSubmitDtoSerializer implements PrimitiveSerializer<UpdateVi
         case r'visitedBy':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType.nullable(String),
-          ) as String?;
+            specifiedType: const FullType.nullable(BuiltList, [FullType(String)]),
+          ) as BuiltList<String>?;
           if (valueDes == null) continue;
-          result.visitedBy = valueDes;
+          result.visitedBy.replace(valueDes);
           break;
         case r'photos':
           final valueDes = serializers.deserialize(
@@ -302,6 +314,14 @@ class _$UpdateVisitOnSubmitDtoSerializer implements PrimitiveSerializer<UpdateVi
           ) as JsonObject?;
           if (valueDes == null) continue;
           result.diseaseQuestionnaireData = valueDes;
+          break;
+        case r'environmentalQuestionnaireData':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType.nullable(JsonObject),
+          ) as JsonObject?;
+          if (valueDes == null) continue;
+          result.environmentalQuestionnaireData = valueDes;
           break;
         case r'latitude':
           final valueDes = serializers.deserialize(

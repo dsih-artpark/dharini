@@ -24,10 +24,12 @@ import { NcbiService } from './ncbi.service';
 import { SequencingUploadsService } from './sequencing-uploads.service';
 import { PipelineApiService } from './pipeline/pipeline-api.service';
 import {
+  PipelineDefinition,
   PipelineInputTooLargeError,
   PipelineNotFoundError,
   PipelineValidationError,
 } from './pipeline/pipeline-api.types';
+import { withSampleNameParam } from './pipeline/sample-name-param.util';
 import { deriveFileFormat } from './sequencing-field-derivation.util';
 
 export interface SubmitJobResult {
@@ -200,9 +202,21 @@ export class SequencingJobsService {
       await this.tenantScope.assertCanReachProject(user, projectId, 'project');
     }
 
-    const derived = await this.deriveSubmissionFields(
+    // Best-effort and cached (findPipelineSafe never throws): null when the
+    // catalog is unreachable, and the submission still goes through.
+    const pipeline = await this.pipelineApi.findPipelineSafe(dto.pipelineId);
+
+    const derived = this.deriveSubmissionFields(
       dto,
+      pipeline,
       resolved.inputFilename,
+    );
+
+    // Saved as submittedParams too, so a retry sends the same sample name.
+    const params = withSampleNameParam(
+      dto.params,
+      pipeline?.paramsSchema,
+      resolved.submissionFields.sampleBarcode,
     );
 
     const externalId = randomUUID();
@@ -237,7 +251,7 @@ export class SequencingJobsService {
         externalId,
         pipelineId: dto.pipelineId,
         status: JobStatus.SUBMITTED,
-        submittedParams: dto.params ?? null,
+        submittedParams: params ?? null,
         extraInputKeys: dto.extraInputKeys ?? null,
       }),
     );
@@ -250,7 +264,7 @@ export class SequencingJobsService {
         inputKey: resolved.inputKey,
         inputFilename: resolved.inputFilename,
         extraInputKeys: dto.extraInputKeys,
-        params: dto.params,
+        params,
         callbackUrl: this.callbackUrl,
       });
 
@@ -381,6 +395,11 @@ export class SequencingJobsService {
           ncbiTitle: ncbiData.title,
           ncbiOrganism: ncbiData.organism,
           ncbiLength: ncbiData.length,
+          ncbiIsolate: ncbiData.isolate,
+          ncbiStrain: ncbiData.strain,
+          ncbiHost: ncbiData.host,
+          ncbiGeoLocName: ncbiData.geoLocName,
+          ncbiCollectionDate: ncbiData.collectionDate,
           sampleBarcode: dto.ncbiAccession,
           siteName: ncbiData.organism,
         },
@@ -415,35 +434,30 @@ export class SequencingJobsService {
    * (libraryType, sequencingMethod — there is nothing safe to default them
    * to, see the DTO's docs on each field).
    *
-   * The pipeline lookup behind fileFormat/platform is best-effort
-   * (PipelineApiService.findPipelineSafe never throws) and cached, so a
-   * slow or unreachable pipeline catalog degrades gracefully rather than
-   * failing the submission.
+   * `pipeline` is null when the catalog was unreachable (findPipelineSafe),
+   * so derivation degrades gracefully rather than failing the submission.
    */
-  private async deriveSubmissionFields(
+  private deriveSubmissionFields(
     dto: SubmitSequencingJobDto,
+    pipeline: PipelineDefinition | null,
     inputFilename?: string,
-  ): Promise<{
+  ): {
     fileFormat: string | null;
     libraryType: string | null;
     platform: string | null;
     sequencingMethod: string | null;
-  }> {
+  } {
     let fileFormat: string | null = dto.fileFormat ?? null;
     let platform: string | null = dto.platform ?? null;
 
-    if (!fileFormat || !platform) {
-      const pipeline = await this.pipelineApi.findPipelineSafe(dto.pipelineId);
-
-      if (!fileFormat) {
-        fileFormat = deriveFileFormat(
-          inputFilename,
-          pipeline?.acceptedExtensions ?? [],
-        );
-      }
-      if (!platform) {
-        platform = pipeline?.displayName ?? dto.pipelineId;
-      }
+    if (!fileFormat) {
+      fileFormat = deriveFileFormat(
+        inputFilename,
+        pipeline?.acceptedExtensions ?? [],
+      );
+    }
+    if (!platform) {
+      platform = pipeline?.displayName ?? dto.pipelineId;
     }
 
     return {

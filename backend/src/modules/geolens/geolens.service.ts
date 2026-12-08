@@ -6,9 +6,34 @@ import { BioWetland } from 'src/entities/bio-wetland.entity';
 import { BioPoultryFarm } from 'src/entities/bio-poultry-farm.entity';
 import { BioWaterBoundary } from 'src/entities/bio-water-boundary.entity';
 import { BioCattleMarket } from 'src/entities/bio-cattle-market.entity';
+import { BioLivestockCensus } from 'src/entities/bio-livestock-census.entity';
 import { Site } from 'src/entities/site.entity';
 import { Disease } from 'src/entities/disease.entity';
+import { Project } from 'src/entities/project.entity';
 import { TenantScopeService } from 'src/common/authorization/tenant-scope.service';
+
+/** One species' head count in a district, with its two breakdowns. */
+export interface LivestockCounts {
+  total: number;
+  rural: number;
+  urban: number;
+  male: number;
+  female: number;
+}
+
+/** A district's livestock head counts, keyed by species ("cattle", …). */
+export interface LivestockCensusDistrict {
+  censusYear: number;
+  lgdStateCode: string;
+  stateName: string;
+  lgdDistrictCode: string;
+  districtName: string;
+  /** Area the counts cover, for density; null when none is loaded. */
+  areaSqKm: number | null;
+  /** What to know about that area, e.g. that the density needs care. */
+  areaNote: string | null;
+  species: Record<string, LivestockCounts>;
+}
 
 @Injectable()
 export class GeoLensService {
@@ -21,10 +46,14 @@ export class GeoLensService {
     private waterBoundaryRepo: Repository<BioWaterBoundary>,
     @InjectRepository(BioCattleMarket)
     private cattleMarketRepo: Repository<BioCattleMarket>,
+    @InjectRepository(BioLivestockCensus)
+    private livestockCensusRepo: Repository<BioLivestockCensus>,
     @InjectRepository(Site)
     private siteRepo: Repository<Site>,
     @InjectRepository(Disease)
     private diseaseRepo: Repository<Disease>,
+    @InjectRepository(Project)
+    private projectRepo: Repository<Project>,
     private readonly tenantScopeService: TenantScopeService,
   ) {}
 
@@ -162,6 +191,78 @@ export class GeoLensService {
       district: c.district,
       operatingDay: c.operatingDay,
     }));
+  }
+
+  // ── Livestock Census ────────────────────────────────────────────────────
+
+  /**
+   * Head counts per district for the latest census year loaded, one entry
+   * per district with each species' total and its rural/urban and
+   * male/female split. The table holds the source's finer breakdown
+   * (district × locality × sex × species); it is summed here. Each district
+   * also carries the area its counts cover, when one is loaded.
+   */
+  async getLivestockCensus(): Promise<LivestockCensusDistrict[]> {
+    const rows: {
+      censusYear: number;
+      lgdStateCode: string;
+      stateName: string;
+      lgdDistrictCode: string;
+      districtName: string;
+      areaSqKm: number | null;
+      areaNote: string | null;
+      species: string;
+      total: string;
+      rural: string;
+      urban: string;
+      male: string;
+      female: string;
+    }[] = await this.livestockCensusRepo.query(`
+      SELECT c."censusYear", c."lgdStateCode", c."stateName",
+             c."lgdDistrictCode", c."districtName", c.species,
+             a."areaSqKm", a.note AS "areaNote",
+             SUM(c.count) AS total,
+             COALESCE(SUM(c.count) FILTER (WHERE c.locality = 'rural'), 0) AS rural,
+             COALESCE(SUM(c.count) FILTER (WHERE c.locality = 'urban'), 0) AS urban,
+             COALESCE(SUM(c.count) FILTER (WHERE c.sex = 'male'), 0) AS male,
+             COALESCE(SUM(c.count) FILTER (WHERE c.sex = 'female'), 0) AS female
+      FROM bio_livestock_census c
+      LEFT JOIN bio_livestock_census_areas a
+        ON a."censusYear" = c."censusYear"
+       AND a."lgdDistrictCode" = c."lgdDistrictCode"
+      WHERE c."censusYear" = (SELECT MAX("censusYear") FROM bio_livestock_census)
+      GROUP BY c."censusYear", c."lgdStateCode", c."stateName",
+               c."lgdDistrictCode", c."districtName", c.species,
+               a."areaSqKm", a.note
+      ORDER BY c."lgdDistrictCode", c.species
+    `);
+
+    // SUM over integer comes back as bigint, which pg hands over as a string
+    const byDistrict = new Map<string, LivestockCensusDistrict>();
+    for (const r of rows) {
+      let district = byDistrict.get(r.lgdDistrictCode);
+      if (!district) {
+        district = {
+          censusYear: Number(r.censusYear),
+          lgdStateCode: r.lgdStateCode,
+          stateName: r.stateName,
+          lgdDistrictCode: r.lgdDistrictCode,
+          districtName: r.districtName,
+          areaSqKm: r.areaSqKm,
+          areaNote: r.areaNote,
+          species: {},
+        };
+        byDistrict.set(r.lgdDistrictCode, district);
+      }
+      district.species[r.species] = {
+        total: Number(r.total),
+        rural: Number(r.rural),
+        urban: Number(r.urban),
+        male: Number(r.male),
+        female: Number(r.female),
+      };
+    }
+    return Array.from(byDistrict.values());
   }
 
   // ── Water Boundaries (GeoJSON) ──────────────────────────────────────────
@@ -310,20 +411,39 @@ export class GeoLensService {
    * and GPS position of every site in the database to anyone who asked. Both
    * halves are fixed - the controller now requires a JWT, and the query is
    * bound to the projects the caller reaches through user_roles.
+   *
+   * `workspaceId` (the workspace selected in the UI) narrows that further, the
+   * same way SitesService.exploreSites does. It only ever narrows: a workspace
+   * the caller has no projects in leaves nothing, never that workspace's
+   * sites. A super-admin gets every project in it.
    */
-  async getSites(user: any): Promise<any[]> {
+  async getSites(user: any, workspaceId?: string): Promise<any[]> {
     const tenant = await this.tenantScopeService.forUser(user);
+    let isSystem = tenant.isSystem;
+    let projectIds = tenant.projectIds;
+
+    if (workspaceId) {
+      const workspaceProjects = await this.projectRepo.find({
+        where: { workspace: { id: workspaceId } },
+        select: ['id'],
+      });
+      const ids = workspaceProjects.map((p) => p.id);
+      projectIds = isSystem
+        ? ids
+        : ids.filter((id) => tenant.projectIds.includes(id));
+      isSystem = false;
+    }
 
     // Not system scope and no reachable project means no sites, never all of
     // them. Interpolating an empty IN list would be a syntax error, so the
     // empty case returns early rather than building a query at all.
-    if (!tenant.isSystem && !tenant.projectIds.length) return [];
+    if (!isSystem && !projectIds.length) return [];
 
     // `sites."projectId"` is a text column, not uuid - cast accordingly.
-    const scopePredicate = tenant.isSystem
+    const scopePredicate = isSystem
       ? ''
       : 'WHERE s."projectId" = ANY($1::text[])';
-    const params = tenant.isSystem ? [] : [tenant.projectIds];
+    const params = isSystem ? [] : [projectIds];
 
     const rows = await this.siteRepo.query(
       `

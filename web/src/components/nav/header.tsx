@@ -30,6 +30,7 @@ import { userAtom } from "@/src/store/userAtom";
 import { currentWorkspaceAtom } from "@/src/store/currentWorkspaceAtom";
 import UserMenu from "@/src/components/nav/user-menu";
 import HeaderSearch from "@/src/components/nav/header-search";
+import { GEOLENS_HEADER_SLOT_ID } from "@/src/app/(dashboard)/geolens/types";
 import { fetchUserProfileApi } from "@/src/app/(root)/loader";
 import { getAllProjectsApi } from "@/src/app/(dashboard)/manage/loader";
 import { getMyWorkspaces } from "@/src/app/(root)/workspaces/loader";
@@ -41,6 +42,7 @@ import {
   useIsSuperAdmin,
   useIsWorkspaceAdmin,
 } from "@/src/hooks/check-permission";
+import { useCurrentProjectResolver } from "@/src/hooks/use-current-project";
 import {
   getStoredSuperAdminProjectId,
   isSuperAdminLabFlowEnabled,
@@ -58,6 +60,8 @@ type NavItem = {
 
 export default function Header() {
   const pathname = usePathname();
+  // GeoLens puts its own controls in the header instead of the breadcrumb and search.
+  const isGeoLens = pathname === "/geolens";
   const router = useRouter();
   const [user, setUser] = useAtom(userAtom);
   const [currentWorkspace, setCurrentWorkspace] = useAtom(currentWorkspaceAtom);
@@ -72,31 +76,44 @@ export default function Header() {
   const [isCreatingWorkspace, setIsCreatingWorkspace] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
-  const routeProjectId = pathname.match(/^\/projects\/([^/]+)/)?.[1] ?? "";
 
   const isSuperAdmin = useIsSuperAdmin();
   const isWorkspaceAdmin = useIsWorkspaceAdmin();
   const hasPermission = useHasPermission();
   const canUpload = useCanUploadAnywhere();
-  // No `user.projects?.[0]?.id` fallback: picking an arbitrary project from
-  // a multi-project user's list would silently evaluate these checks
-  // against the wrong project. Without a resolved project, hasPermission
-  // falls through to workspace/system roles for currentWorkspaceAtom on its
-  // own - which is correct here since canAdmin/canLab already OR in
-  // isSuperAdmin/isWorkspaceAdmin separately.
-  const activeProjectId = routeProjectId || user?.project?.id;
+  const { resolveProjectId, workspaceProjects } = useCurrentProjectResolver();
+  // Evaluate the menu against the same project the destination pages
+  // (/lab, /monitor, ...) act on: the /projects/:id route, else the user's
+  // project in the current workspace, taken from their roles when the legacy
+  // `user.project` column is empty. Checking `user.project` alone hid
+  // Projects and Lab Processing from every team/project member whose legacy
+  // column was never written (common for team-admins who already had an
+  // account). `user.project` remains the fallback while the workspace's
+  // projects are still loading, so the menu doesn't flicker for everyone
+  // else. canAdmin/canLab already OR in isSuperAdmin/isWorkspaceAdmin.
+  const activeProjectId = resolveProjectId() || user?.project?.id;
   const canAdmin =
     isSuperAdmin ||
     isWorkspaceAdmin ||
     hasPermission("read", "project", activeProjectId);
+  // A member of several projects may hold the lab role on only one of them,
+  // so check every project in the workspace, not just the resolved one. The
+  // lab page's project picker lists only the permitted projects.
   const canLab =
     hasPermission("read", "sample-test", activeProjectId) ||
+    workspaceProjects.some((project) =>
+      hasPermission("read", "sample-test", project.id),
+    ) ||
     (isSuperAdmin && isSuperAdminLabFlowEnabled() && !!activeProjectId);
   // 4.3: workspace-admins have no user.project of their own (their UserRole
   // is workspace-scoped, not project-scoped) - without this they'd fall
   // through to the dead "#" href despite canAdmin being true for them.
   const adminHref =
     isSuperAdmin || isWorkspaceAdmin ? "/manage" : canAdmin ? "/manage" : "#";
+  // Everything on /settings is super-admin or workspace-admin only; for
+  // anyone else the page has nothing to show. Used by both the sidebar and
+  // the profile menu so the two entry points can't drift apart.
+  const canSeeSettings = isSuperAdmin || isWorkspaceAdmin;
 
   const fetchUser = async () => {
     try {
@@ -274,6 +291,12 @@ export default function Header() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
+  // GeoLens needs the room for its map: the sidebar folds away on arriving
+  // there (the user can open it again, and it stays as they leave it)
+  useEffect(() => {
+    if (isGeoLens) setCollapsed(true);
+  }, [isGeoLens]);
+
   useEffect(() => {
     document.documentElement.style.setProperty(
       "--dashboard-sidebar-width",
@@ -353,12 +376,16 @@ export default function Header() {
       icon: Users,
       active: pathname === "/team",
     },
-    {
-      href: "/settings",
-      label: "Settings",
-      icon: Settings,
-      active: pathname === "/settings",
-    },
+    ...(canSeeSettings
+      ? [
+        {
+          href: "/settings",
+          label: "Settings",
+          icon: Settings,
+          active: pathname === "/settings",
+        },
+      ]
+      : []),
   ];
 
   const breadcrumbs = useMemo(() => {
@@ -612,7 +639,10 @@ export default function Header() {
             )}
           </button>
           {showProfileMenu && (
-            <UserMenu onClose={() => setShowProfileMenu(false)} />
+            <UserMenu
+              showSettings={canSeeSettings}
+              onClose={() => setShowProfileMenu(false)}
+            />
           )}
         </div>
       </aside>
@@ -627,30 +657,41 @@ export default function Header() {
           >
             <MoreHorizontal className="h-5 w-5" />
           </button>
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-grey-60">Dharini</span>
-            {breadcrumbs.map((crumb, index) => (
-              <span
-                className="flex items-center gap-2"
-                key={`${crumb}-${index}`}
-              >
-                <ChevronRight className="h-3.5 w-3.5 text-grey-50" />
+          {!isGeoLens && (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-grey-60">Dharini</span>
+              {breadcrumbs.map((crumb, index) => (
                 <span
-                  className={
-                    index === breadcrumbs.length - 1
-                      ? "font-semibold text-grey-90"
-                      : "text-grey-60"
-                  }
+                  className="flex items-center gap-2"
+                  key={`${crumb}-${index}`}
                 >
-                  {crumb}
+                  <ChevronRight className="h-3.5 w-3.5 text-grey-50" />
+                  <span
+                    className={
+                      index === breadcrumbs.length - 1
+                        ? "font-semibold text-grey-90"
+                        : "text-grey-60"
+                    }
+                  >
+                    {crumb}
+                  </span>
                 </span>
-              </span>
-            ))}
+              ))}
+            </div>
+          )}
+        </div>
+        {isGeoLens ? (
+          // GeoLens renders its title, tabs, location search and filters here
+          // (see GeoLensTopBar) so the page has a single header row.
+          <div
+            id={GEOLENS_HEADER_SLOT_ID}
+            className="ml-3 flex min-w-0 flex-1 items-center"
+          />
+        ) : (
+          <div className="hidden w-full max-w-[360px] sm:block">
+            <HeaderSearch darkMode={false} />
           </div>
-        </div>
-        <div className="hidden w-full max-w-[360px] sm:block">
-          <HeaderSearch darkMode={false} />
-        </div>
+        )}
       </header>
     </>
   );

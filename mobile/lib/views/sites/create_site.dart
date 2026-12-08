@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:es_client/es_client.dart';
 import 'package:es_platform_mobile/hooks/api.dart';
 import 'package:es_platform_mobile/hooks/auth.dart';
+import 'package:es_platform_mobile/services/database_service.dart';
 import 'package:es_platform_mobile/managers/location_manager.dart';
 import 'package:es_platform_mobile/providers/connectivity_provider.dart';
 import 'package:es_platform_mobile/services/connectivity_service.dart';
@@ -17,6 +18,7 @@ import 'package:es_platform_mobile/utils/extensions/go_router.dart';
 import 'package:es_platform_mobile/utils/extensions/validator.dart';
 import 'package:es_platform_mobile/utils/map_tile_provider.dart';
 import 'package:es_platform_mobile/utils/visit_selection.dart';
+import 'package:es_platform_mobile/views/sites/widgets/collector_picker.dart';
 import 'package:es_platform_mobile/views/sites/widgets/dropdown.dart';
 import 'package:es_platform_mobile/views/sites/widgets/shedulecollection.dart';
 import 'package:es_platform_mobile/widgets/image_upload_grid.dart';
@@ -47,7 +49,6 @@ class CreateSite extends HookWidget {
         "--- CreateSite build --- origin: $origin, collectorId: $collectorId"); // Print origin/collectorId on build
     // Initialize controllers with empty strings
     final sitenameController = useTextEditingController(text: '');
-    final noofworkersController = useTextEditingController(text: '');
     final addressController = useTextEditingController(text: '');
     final pincodeController = useTextEditingController(text: '');
     final contactnameController = useTextEditingController(text: '');
@@ -152,7 +153,8 @@ class CreateSite extends HookWidget {
     final pendingDistrictName = useRef<String>('');
     final nominatimResults = useState<List<Map<String, dynamic>>>([]);
     final nominatimTimer = useRef<Timer?>(null);
-    final selectedCollectors = useState<String?>(null);
+    // Collector user ids, primary first.
+    final selectedCollectors = useState<List<String>>(const []);
     final selectedDays = useState<List<String>>([]);
     // The collection start date; as on the web, a new plan starts today
     // unless another date is picked.
@@ -220,7 +222,6 @@ class CreateSite extends HookWidget {
     final farmTypeKey = useMemoized(() => GlobalKey());
     final siteTypeKey = useMemoized(() => GlobalKey());
     final consentKey = useMemoized(() => GlobalKey());
-    final workersKey = useMemoized(() => GlobalKey());
     final stateKey = useMemoized(() => GlobalKey());
     final districtKey = useMemoized(() => GlobalKey());
     final pincodeKey = useMemoized(() => GlobalKey());
@@ -273,11 +274,6 @@ class CreateSite extends HookWidget {
         errors['consent'] = 'Collection consent is required';
       }
 
-      // if (noofworkersController.text.isEmpty) {
-      //   print("Validation failed: workers empty");
-      //   errors['workers'] = 'Number of workers is required';
-      // }
-
       if (addressController.text.isEmpty) {
         print("Validation failed: address empty");
         errors['address'] = 'Address is required';
@@ -299,9 +295,9 @@ class CreateSite extends HookWidget {
         errors['pincode'] = 'Pincode is required';
       }
 
-      if (selectedCollectors.value == null) {
-        print("Validation failed: collector null");
-        errors['collector'] = 'Need to assign any 1 collector';
+      if (selectedCollectors.value.isEmpty) {
+        print("Validation failed: no collector");
+        errors['collector'] = 'Need to assign at least 1 collector';
       }
 
       // if (contactnameController.text.isEmpty) {
@@ -363,7 +359,6 @@ class CreateSite extends HookWidget {
         'farmType': farmTypeKey,
         'siteType': siteTypeKey,
         'consent': consentKey,
-        'workers': workersKey,
         'state': stateKey,
         'district': districtKey,
         'pincode': pincodeKey,
@@ -801,12 +796,11 @@ class CreateSite extends HookWidget {
           children: <Widget>[
             KeyedSubtree(
               key: collectorKey,
-              child: CustomDropdown<String>(
-                label: 'Select Collector',
+              child: CollectorPicker(
                 options: collectorOptions,
-                value: selectedCollectors.value,
-                onChanged: (value) {
-                  selectedCollectors.value = value;
+                selectedIds: selectedCollectors.value,
+                onChanged: (ids) {
+                  selectedCollectors.value = ids;
                   final newErrors =
                       Map<String, String>.from(validationErrors.value);
                   newErrors.remove('collector');
@@ -815,6 +809,20 @@ class CreateSite extends HookWidget {
                 isLoading: collectorCollectors.isLoading,
               ),
             ),
+            if (projectId != null &&
+                !collectorCollectors.isLoading &&
+                !DatabaseService.areCollectorsCached(projectId))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    "Other collectors couldn't be loaded. Connect to the "
+                    'internet to see them.',
+                    style: TextStyle(color: AppColors.textWeak, fontSize: 12),
+                  ),
+                ),
+              ),
             if (validationErrors.value['collector'] != null)
               _buildErrorText(validationErrors.value['collector']!),
           ],
@@ -1068,27 +1076,31 @@ class CreateSite extends HookWidget {
       isSaving.value = true;
 
       try {
-        final position = await LocationManager.ensureLocation(context);
-        if (position == null) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Location is required')),
-            );
-          }
-          isSaving.value = false;
-          return;
-        }
-
         double latitude;
         double longitude;
 
+        // The site is saved at the map marker. Only read the device location
+        // when no marker was set, so a failed GPS/browser fix does not block
+        // saving a site the user has already placed.
         if (currentMarkerLat.value != null && currentMarkerLng.value != null) {
           latitude = currentMarkerLat.value!;
           longitude = currentMarkerLng.value!;
           print(
               '[Save] Using marker coordinates: (lat=$latitude, lon=$longitude)');
         } else {
-          // Fallback to GPS position if marker wasn't initialized
+          final position = await LocationManager.ensureLocation(context);
+          if (position == null) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                      'Location is required. Place the site on the map or enter its latitude and longitude.'),
+                ),
+              );
+            }
+            isSaving.value = false;
+            return;
+          }
           latitude = position.latitude;
           longitude = position.longitude;
           print(
@@ -1112,7 +1124,6 @@ class CreateSite extends HookWidget {
                   .where((d) => selectedDiseaseIds.value.contains(d.id))
                   .toList(),
           pinCode: int.tryParse(pincodeController.text) ?? 0,
-          workerNumber: int.tryParse(noofworkersController.text) ?? 0,
           comment: commentController.text,
           time: timeController.text,
           duration: int.tryParse(durationController.text) ?? 0,
@@ -1120,7 +1131,8 @@ class CreateSite extends HookWidget {
           selectedDays: selectedDays.value,
           regionId: selectedDistrictId.value ?? '',
           photoUrls: uploadedPhotoUrls.value,
-          collectionCollector: selectedCollectors.value ?? '',
+          collectionCollectors: selectedCollectors.value,
+          knownCollectors: collectorCollectors.data ?? const [],
           latitude: latitude,
           longitude: longitude,
           collectionStartDate: selectedStartDate.value?.toDate(),
@@ -1151,12 +1163,16 @@ class CreateSite extends HookWidget {
         // start-date visit and take round 1.
         final startDate = selectedStartDate.value;
         final startsLater = planStartsAfterToday(startDate, now);
+        final primaryCollector = selectedCollectors.value.isEmpty
+            ? ''
+            : selectedCollectors.value.first;
 
         final localVisitId = startsLater
             ? null
             : await createLocalVisit(
                 siteId: localSite!.id,
-                collectorId: selectedCollectors.value ?? '',
+                // The visit is the primary collector's, as plan visits are.
+                collectorId: primaryCollector,
                 scheduledAt: now,
                 comment: commentController.text,
                 attachToOverdue: true,
@@ -1176,10 +1192,11 @@ class CreateSite extends HookWidget {
         }
 
         // Sync to backend if online
+        SyncQueueResult? syncResult;
         if (isOnline.value && projectId != null && projectId.isNotEmpty) {
           try {
             print('[Sync] Syncing newly created site...');
-            await syncChangesToServerQueue(api, projectId)
+            syncResult = await syncChangesToServerQueue(api, projectId)
                 .timeout(const Duration(seconds: 20));
             print('[Sync] Site and visit synced successfully');
           } catch (syncError) {
@@ -1187,7 +1204,7 @@ class CreateSite extends HookWidget {
             print('[Sync] First sync attempt failed: $syncError. Retrying...');
             await Future.delayed(const Duration(seconds: 3));
             try {
-              await syncChangesToServerQueue(api, projectId)
+              syncResult = await syncChangesToServerQueue(api, projectId)
                   .timeout(const Duration(seconds: 20));
               print('[Sync] Retry sync succeeded');
             } catch (retryError) {
@@ -1198,6 +1215,23 @@ class CreateSite extends HookWidget {
         } else {
           print(
               '[Sync] Skipping sync - offline or no project ID. Project ID: $projectId, isOnline: ${isOnline.value}');
+        }
+
+        // The name is taken: keep nothing, and leave the form open so the user
+        // can change it.
+        if (context.mounted &&
+            syncResult != null &&
+            syncResult.duplicateSiteIds.contains(localSiteId)) {
+          await discardLocalSite(localSiteId, localVisitId);
+          if (!context.mounted) return;
+          final message =
+              'A site named "${localSite!.name}" already exists in this project.';
+          validationErrors.value = {'sitename': message};
+          scrollToFirstError();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message), backgroundColor: Colors.red),
+          );
+          return;
         }
 
         // Invalidate sites query to show the newly created site immediately
@@ -1243,7 +1277,7 @@ class CreateSite extends HookWidget {
             if (startVisit != null) {
               context.pushReplacement('/AddvisitDetails', extra: {
                 'visitDetails': startVisit,
-                'collectorId': selectedCollectors.value ?? '',
+                'collectorId': primaryCollector,
                 'showSuccessSnackbar': true,
               });
             } else {
@@ -1261,15 +1295,15 @@ class CreateSite extends HookWidget {
           }
         }
       } catch (e, stack) {
+        // Keep the technical detail in the log, not in front of the user.
+        print('Failed to save site locally. ERROR: $e \nSTACK TRACE:\n$stack');
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Failed to save site locally: $e'),
+            const SnackBar(
+              content: Text("Couldn't save the site. Please try again."),
               backgroundColor: Colors.red,
             ),
           );
-          print(
-              'Failed to save site locally. ERROR: $e \nSTACK TRACE:\n$stack');
         }
       } finally {
         isSaving.value = false;
@@ -1349,7 +1383,7 @@ class CreateSite extends HookWidget {
     //       ..collectionDuration =
     //           (int.tryParse(durationController.text) ?? 0) * 30
     //       ..regionId = selectedDistrictId.value ?? ''
-    //       ..collectionCollector = selectedCollectors.value ?? ''
+    //       ..collectionCollectors = ListBuilder(selectedCollectors.value)
     //       ..photos = ListBuilder(uploadedPhotoUrls.value));
 
     //     print('Submitting site with photos: ${uploadedPhotoUrls.value}');
@@ -1648,26 +1682,6 @@ class CreateSite extends HookWidget {
                           ),
                           if (validationErrors.value['consent'] != null)
                             _buildErrorText(validationErrors.value['consent']!),
-                          SizedBox(height: Spacing.space(4)),
-                          KeyedSubtree(
-                            key: workersKey,
-                            child: AppTextField(
-                              label: 'No. of Workers',
-                              placeholder: 'Enter Number',
-                              keyboardType: TextInputType.number,
-                              controller: noofworkersController,
-                              onChanged: (value) {
-                                if (value.isNotEmpty) {
-                                  final newErrors = Map<String, String>.from(
-                                      validationErrors.value);
-                                  newErrors.remove('workers');
-                                  validationErrors.value = newErrors;
-                                }
-                              },
-                            ),
-                          ),
-                          if (validationErrors.value['workers'] != null)
-                            _buildErrorText(validationErrors.value['workers']!),
                         ],
                       ),
                     ),

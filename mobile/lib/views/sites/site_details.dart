@@ -6,6 +6,7 @@ import 'package:es_platform_mobile/hooks/auth.dart';
 import 'package:es_platform_mobile/hooks/permissions.dart';
 import 'package:es_platform_mobile/utils/extensions/index.dart';
 import 'package:es_platform_mobile/utils/map_tile_provider.dart';
+import 'package:es_platform_mobile/utils/visited_by.dart';
 import 'package:es_platform_mobile/views/sites/site_past_visit_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -21,6 +22,11 @@ String collectionConsentLabel(String? consent) {
   if (consent == 'false') return 'No';
   return 'Not Recorded';
 }
+
+// Plan Details values shown as a badge: a field the site's plan leaves out,
+// and every field of a site with no plan.
+const _notAssigned = 'NOT ASSIGNED';
+const _noPlan = 'NO PLAN';
 
 class SiteDetails extends HookWidget {
   final String siteId;
@@ -96,6 +102,11 @@ class SiteDetails extends HookWidget {
     Widget body = const Center(child: CircularProgressIndicator());
 
     if (site != null) {
+      // A site without a collection plan (e.g. one added by an upload) says
+      // so, rather than reading as a plan with fields left out.
+      final planValueMissing = site.collectionFrequencyInterval == null
+          ? _noPlan
+          : _notAssigned;
       body = Column(
         children: <Widget>[
           // Header Navigation
@@ -199,7 +210,7 @@ class SiteDetails extends HookWidget {
                   ),
                   const SizedBox(height: 48),
 
-                  // Info Cards Row (Site Ownership and Total Workers)
+                  // Info Card (Site Ownership)
                   Container(
                     margin: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
@@ -213,36 +224,13 @@ class SiteDetails extends HookWidget {
                         ),
                       ],
                     ),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildInfoCardSection(
-                              context,
-                              icon: Icons.business,
-                              iconBgColor: AppColors.background,
-                              iconColor: AppColors.textStrong,
-                              label: 'Site Ownership',
-                              value: site.siteType?.name ?? '',
-                            ),
-                          ),
-                          VerticalDivider(
-                            width: 1,
-                            thickness: 1,
-                            color: Colors.grey[200],
-                          ),
-                          Expanded(
-                            child: _buildInfoCardSection(
-                              context,
-                              icon: Icons.people,
-                              iconBgColor: AppColors.background,
-                              iconColor: AppColors.textStrong,
-                              label: 'Total Workers',
-                              value: site.workerNumber?.toString() ?? '44',
-                            ),
-                          ),
-                        ],
-                      ),
+                    child: _buildInfoCardSection(
+                      context,
+                      icon: Icons.business,
+                      iconBgColor: AppColors.background,
+                      iconColor: AppColors.textStrong,
+                      label: 'Site Ownership',
+                      value: site.siteType?.name ?? '',
                     ),
                   ),
 
@@ -447,20 +435,20 @@ class SiteDetails extends HookWidget {
                                                       ? 'Monthly'
                                                       : site.collectionFrequencyInterval == 90
                                                           ? 'Quarterly'
-                                                          : site.collectionFrequencyInterval?.toString() ?? 'NOT ASSIGNED'),
+                                                          : site.collectionFrequencyInterval?.toString() ?? planValueMissing),
                               _buildPlanDetailRow(
                                   'Day & Time',
                                   (site.collectionDayOfWeek?.isNotEmpty ??
                                           false)
                                       ? '${site.collectionDayOfWeek!.join(", ")}'
-                                      : 'NOT ASSIGNED'),
+                                      : planValueMissing),
                               _buildPlanDetailRow(
                                   'Duration',
                                   site.collectionFrequencyInterval == 0
                                       ? 'N/A'
                                       : site.collectionDuration != null
                                           ? '${(site.collectionDuration! / 30).toStringAsFixed(0)} months'
-                                          : 'NOT ASSIGNED'),
+                                          : planValueMissing),
                               const SizedBox(height: 8),
                             ],
                           ),
@@ -509,7 +497,10 @@ class SiteDetails extends HookWidget {
                                   ),
                                 ),
                                 const SizedBox(height: 8),
-                                if (site.collectionCollector != null)
+                                // Every collector, primary first.
+                                for (final collector
+                                    in site.collectionCollectors?.toList() ??
+                                        const <User>[])
                                   Padding(
                                     padding: const EdgeInsets.symmetric(
                                         horizontal: 16),
@@ -530,16 +521,13 @@ class SiteDetails extends HookWidget {
                                             height: 40,
                                             child: Center(
                                               child: Text(
-                                                (site.collectionCollector
-                                                                ?.firstName ??
-                                                            '')
-                                                        .length >= 2
-                                                    ? site.collectionCollector!
-                                                        .firstName!
+                                                (collector.firstName ?? '')
+                                                            .length >=
+                                                        2
+                                                    ? collector.firstName!
                                                         .substring(0, 2)
                                                         .toUpperCase()
-                                                    : (site.collectionCollector
-                                                                ?.firstName ??
+                                                    : (collector.firstName ??
                                                             '')
                                                         .toUpperCase(),
                                                 style: AppTypography
@@ -557,9 +545,7 @@ class SiteDetails extends HookWidget {
                                                   CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  site.collectionCollector
-                                                          ?.firstName ??
-                                                      '',
+                                                  collector.firstName ?? '',
                                                   style: AppTypography
                                                       .textTheme.bodyB2SemiBold
                                                       .copyWith(
@@ -567,9 +553,7 @@ class SiteDetails extends HookWidget {
                                                   ),
                                                 ),
                                                 Text(
-                                                  site.collectionCollector
-                                                          ?.email ??
-                                                      '',
+                                                  collector.email ?? '',
                                                   style: AppTypography
                                                       .textTheme.bodyB3Regular
                                                       .copyWith(
@@ -578,10 +562,6 @@ class SiteDetails extends HookWidget {
                                                 ),
                                               ],
                                             ),
-                                          ),
-                                          const Icon(
-                                            Icons.chevron_right,
-                                            color: AppColors.textWeak,
                                           ),
                                           Padding(
                                             padding: const EdgeInsets.symmetric(
@@ -791,8 +771,9 @@ class SiteDetails extends HookWidget {
                                                   e.sampleType?.name ?? '')
                                               .toList(),
                                           siteCode: visit.site.siteCode ?? '',
-                                          visitedBy:
-                                              visit.collector?.firstName ?? '',
+                                          visitedBy: visitorsOf(visit)
+                                              .map(visitorName)
+                                              .join(', '),
                                         ),
                                         const SizedBox(height: 8),
                                       ],
@@ -996,7 +977,7 @@ class SiteDetails extends HookWidget {
             ),
           ),
           Expanded(
-            child: value == 'NOT ASSIGNED'
+            child: value == _notAssigned || value == _noPlan
                 ? Align(
                     alignment: Alignment.centerLeft,
                     child: Container(

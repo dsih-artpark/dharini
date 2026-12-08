@@ -145,7 +145,7 @@ Dharini uses role-based access control. Each role has a **scope** that decides h
 
 ### 7.2 Site setup and collection planning
 
-1. A team lead or collector creates a **site** from the web or mobile app. They record the site name, applicable diseases, farm type and sub-type, site type, owner or caretaker, contact number, and number of workers.
+1. A team lead or collector creates a **site** from the web or mobile app. They record the site name, applicable diseases, farm type and sub-type, site type, owner or caretaker, and contact number.
 2. The location is set by address search, the device's current GPS position, or dragging a pin on a map, and is linked to the state, district, and pincode.
 3. A **collection plan** sets the collector, start date, frequency, duration, and preferred days. Collectors are assigned to the site.
 4. Site records can hold collection consent, photos, and comments.

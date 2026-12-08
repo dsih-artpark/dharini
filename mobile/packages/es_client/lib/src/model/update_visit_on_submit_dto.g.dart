@@ -18,7 +18,7 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
   @override
   final String? teamId;
   @override
-  final String? visitedBy;
+  final BuiltList<String>? visitedBy;
   @override
   final BuiltList<String>? photos;
   @override
@@ -27,6 +27,8 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
   final BuiltList<String>? suspectDiseaseData;
   @override
   final JsonObject? diseaseQuestionnaireData;
+  @override
+  final JsonObject? environmentalQuestionnaireData;
   @override
   final num? latitude;
   @override
@@ -51,6 +53,7 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
       this.comment,
       this.suspectDiseaseData,
       this.diseaseQuestionnaireData,
+      this.environmentalQuestionnaireData,
       this.latitude,
       this.longitude,
       this.visitedAt,
@@ -79,6 +82,8 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
         comment == other.comment &&
         suspectDiseaseData == other.suspectDiseaseData &&
         diseaseQuestionnaireData == other.diseaseQuestionnaireData &&
+        environmentalQuestionnaireData ==
+            other.environmentalQuestionnaireData &&
         latitude == other.latitude &&
         longitude == other.longitude &&
         visitedAt == other.visitedAt &&
@@ -98,6 +103,7 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
     _$hash = $jc(_$hash, comment.hashCode);
     _$hash = $jc(_$hash, suspectDiseaseData.hashCode);
     _$hash = $jc(_$hash, diseaseQuestionnaireData.hashCode);
+    _$hash = $jc(_$hash, environmentalQuestionnaireData.hashCode);
     _$hash = $jc(_$hash, latitude.hashCode);
     _$hash = $jc(_$hash, longitude.hashCode);
     _$hash = $jc(_$hash, visitedAt.hashCode);
@@ -119,6 +125,8 @@ class _$UpdateVisitOnSubmitDto extends UpdateVisitOnSubmitDto {
           ..add('comment', comment)
           ..add('suspectDiseaseData', suspectDiseaseData)
           ..add('diseaseQuestionnaireData', diseaseQuestionnaireData)
+          ..add(
+              'environmentalQuestionnaireData', environmentalQuestionnaireData)
           ..add('latitude', latitude)
           ..add('longitude', longitude)
           ..add('visitedAt', visitedAt)
@@ -153,9 +161,11 @@ class UpdateVisitOnSubmitDtoBuilder
   String? get teamId => _$this._teamId;
   set teamId(String? teamId) => _$this._teamId = teamId;
 
-  String? _visitedBy;
-  String? get visitedBy => _$this._visitedBy;
-  set visitedBy(String? visitedBy) => _$this._visitedBy = visitedBy;
+  ListBuilder<String>? _visitedBy;
+  ListBuilder<String> get visitedBy =>
+      _$this._visitedBy ??= ListBuilder<String>();
+  set visitedBy(ListBuilder<String>? visitedBy) =>
+      _$this._visitedBy = visitedBy;
 
   ListBuilder<String>? _photos;
   ListBuilder<String> get photos => _$this._photos ??= ListBuilder<String>();
@@ -175,6 +185,13 @@ class UpdateVisitOnSubmitDtoBuilder
   JsonObject? get diseaseQuestionnaireData => _$this._diseaseQuestionnaireData;
   set diseaseQuestionnaireData(JsonObject? diseaseQuestionnaireData) =>
       _$this._diseaseQuestionnaireData = diseaseQuestionnaireData;
+
+  JsonObject? _environmentalQuestionnaireData;
+  JsonObject? get environmentalQuestionnaireData =>
+      _$this._environmentalQuestionnaireData;
+  set environmentalQuestionnaireData(
+          JsonObject? environmentalQuestionnaireData) =>
+      _$this._environmentalQuestionnaireData = environmentalQuestionnaireData;
 
   num? _latitude;
   num? get latitude => _$this._latitude;
@@ -204,11 +221,12 @@ class UpdateVisitOnSubmitDtoBuilder
       _siteId = $v.siteId;
       _projectId = $v.projectId;
       _teamId = $v.teamId;
-      _visitedBy = $v.visitedBy;
+      _visitedBy = $v.visitedBy?.toBuilder();
       _photos = $v.photos?.toBuilder();
       _comment = $v.comment;
       _suspectDiseaseData = $v.suspectDiseaseData?.toBuilder();
       _diseaseQuestionnaireData = $v.diseaseQuestionnaireData;
+      _environmentalQuestionnaireData = $v.environmentalQuestionnaireData;
       _latitude = $v.latitude;
       _longitude = $v.longitude;
       _visitedAt = $v.visitedAt;
@@ -242,11 +260,12 @@ class UpdateVisitOnSubmitDtoBuilder
             siteId: siteId,
             projectId: projectId,
             teamId: teamId,
-            visitedBy: visitedBy,
+            visitedBy: _visitedBy?.build(),
             photos: _photos?.build(),
             comment: comment,
             suspectDiseaseData: _suspectDiseaseData?.build(),
             diseaseQuestionnaireData: diseaseQuestionnaireData,
+            environmentalQuestionnaireData: environmentalQuestionnaireData,
             latitude: latitude,
             longitude: longitude,
             visitedAt: visitedAt,
@@ -256,6 +275,9 @@ class UpdateVisitOnSubmitDtoBuilder
     } catch (_) {
       late String _$failedField;
       try {
+        _$failedField = 'visitedBy';
+        _visitedBy?.build();
+
         _$failedField = 'photos';
         _photos?.build();
 

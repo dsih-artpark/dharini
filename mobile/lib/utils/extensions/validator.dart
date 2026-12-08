@@ -51,20 +51,6 @@ class ValidationHelper {
     return null;
   }
 
-  /// Validate number of workers (must be a positive integer)
-  static String? validateWorkers(String? value) {
-    if (value == null || value.isEmpty) {
-      return "Number of workers is required";
-    }
-    if (!RegExp(r'^\d+$').hasMatch(value)) {
-      return "Enter a valid number";
-    }
-    if (int.parse(value) <= 0) {
-      return "Number of workers must be greater than zero";
-    }
-    return null;
-  }
-
   /// Validate latitude (-90 to 90)
   static String? validateLatitude(String? value) {
     if (value == null || value.isEmpty) {

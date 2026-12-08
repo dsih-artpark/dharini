@@ -75,7 +75,8 @@ const DEFAULT_VISIBLE_COLUMNS: SampleTableVisibleColumns = {
   disease: true,
   location: true,
   farmType: true,
-  collectedBy: true,
+  // Off by default; users can turn it on from the column picker.
+  collectedBy: false,
   lastActivity: true,
 };
 
@@ -1091,7 +1092,11 @@ export default function ReceivedSamplesList() {
 
       <BulkProcessModal
         isOpen={showBulkModal}
-        onClose={() => setShowBulkModal(false)}
+        onClose={() => {
+          setShowBulkModal(false);
+          // Rows may have been discarded inside the modal.
+          fetchSampleList();
+        }}
         activeTab={activeTab}
         onTabChange={(nextTab) => {
           setActiveTab(nextTab);

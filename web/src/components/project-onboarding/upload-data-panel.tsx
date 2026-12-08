@@ -1,8 +1,14 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import { CheckCircle2, FileSpreadsheet, X } from "lucide-react";
 
 import SectionToggle from "@/src/components/project-onboarding/upload-data/section-toggle";
+import ImportFilePreview from "@/src/components/project-onboarding/upload-data/import-file-preview";
+import ImportErrorSummary from "@/src/components/project-onboarding/upload-data/import-error-summary";
+import {
+  DISEASE_GROUPS,
+  SECTION_LABELS,
+} from "@/src/components/project-onboarding/upload-data/import-options";
 import { formatFileSize } from "@/src/components/sequencing/submission-file-picker";
 import {
   downloadDataImportTemplate,
@@ -11,6 +17,7 @@ import {
   ImportSection,
   ImportResult,
 } from "@/src/app/(dashboard)/project-onboarding/actions";
+import { getProjectDetailApi } from "@/src/app/(dashboard)/projects/[id]/loader";
 
 type UploadDataPanelProps = {
   projectId: string;
@@ -21,16 +28,6 @@ type UploadDataPanelProps = {
   onDone?: (result: ImportResult) => void;
   // Lets a container lock controls that would change `projectId` mid-upload.
   onUploadingChange?: (uploading: boolean) => void;
-};
-
-const DISEASE_GROUPS: { id: DiseaseGroup; label: string }[] = [
-  { id: "FMD_LSD", label: "FMD / LSD" },
-  { id: "AI", label: "Avian Influenza (AI)" },
-];
-
-const SECTION_LABELS: Record<ImportSection, string> = {
-  collection: "Collection Data",
-  lab: "Lab Data",
 };
 
 export default function UploadDataPanel({
@@ -48,6 +45,60 @@ export default function UploadDataPanel({
   // The file that produced `result`, kept so the success card can name it
   // after the picker has been cleared.
   const [uploadedFile, setUploadedFile] = useState<File | null>(null);
+  // The short names of the diseases the project is set up for. Null while
+  // loading, or when they couldn't be loaded: every group is offered then,
+  // and the backend refuses one the project doesn't have.
+  const [projectDiseases, setProjectDiseases] = useState<string[] | null>(
+    null
+  );
+  const [loadingDiseases, setLoadingDiseases] = useState(false);
+
+  useEffect(() => {
+    if (!projectId) return;
+    let isCurrent = true;
+    setProjectDiseases(null);
+    setLoadingDiseases(true);
+    getProjectDetailApi(projectId)
+      .then(({ data }) => {
+        if (isCurrent) {
+          setProjectDiseases(
+            (data.diseases ?? []).map((disease) => disease.shortName)
+          );
+        }
+      })
+      .catch(() => {
+        if (isCurrent) setProjectDiseases(null);
+      })
+      .finally(() => {
+        if (isCurrent) setLoadingDiseases(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [projectId]);
+
+  const diseaseGroups = useMemo(
+    () =>
+      projectDiseases
+        ? DISEASE_GROUPS.filter((group) =>
+            group.diseases.some((disease) => projectDiseases.includes(disease))
+          )
+        : DISEASE_GROUPS,
+    [projectDiseases]
+  );
+  const noDiseases = diseaseGroups.length === 0;
+
+  // Keep the chosen group one the project has; with a single group, that one.
+  useEffect(() => {
+    if (
+      diseaseGroups.length > 0 &&
+      !diseaseGroups.some((group) => group.id === diseaseGroup)
+    ) {
+      setDiseaseGroup(diseaseGroups[0].id);
+      setResult(null);
+      setUploadedFile(null);
+    }
+  }, [diseaseGroups, diseaseGroup]);
 
   const updateUploading = (value: boolean) => {
     setUploading(value);
@@ -159,22 +210,29 @@ export default function UploadDataPanel({
         <label className="text-grey-80 text-sm font-semibold">
           Disease
         </label>
-        <select
-          className="self-stretch px-3 py-2 bg-blue-10 rounded border border-grey-40 text-grey-80 disabled:opacity-60"
-          value={diseaseGroup}
-          disabled={uploading}
-          onChange={(e) => {
-            setDiseaseGroup(e.target.value as DiseaseGroup);
-            setResult(null);
-            setUploadedFile(null);
-          }}
-        >
-          {DISEASE_GROUPS.map((group) => (
-            <option key={group.id} value={group.id}>
-              {group.label}
-            </option>
-          ))}
-        </select>
+        {noDiseases ? (
+          <p className="text-red-600 text-sm">
+            No diseases are configured for this project, so no data can be
+            uploaded to it.
+          </p>
+        ) : (
+          <select
+            className="self-stretch px-3 py-2 bg-blue-10 rounded border border-grey-40 text-grey-80 disabled:opacity-60"
+            value={diseaseGroup}
+            disabled={uploading || loadingDiseases}
+            onChange={(e) => {
+              setDiseaseGroup(e.target.value as DiseaseGroup);
+              setResult(null);
+              setUploadedFile(null);
+            }}
+          >
+            {diseaseGroups.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.label}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {isSuccess && result && uploadedFile ? (
@@ -235,35 +293,41 @@ export default function UploadDataPanel({
         <>
           {file && (
             <div
-              className={`self-stretch flex items-center justify-between gap-3 rounded-lg border bg-white px-3 py-2.5 ${result && !result.success ? "border-red-200" : "border-grey-20"
+              className={`self-stretch flex flex-col overflow-hidden rounded-lg border bg-white ${result && !result.success ? "border-red-200" : "border-grey-20"
                 }`}
             >
-              <div className="min-w-0 flex items-center gap-2">
-                <FileSpreadsheet
-                  className="h-4 w-4 shrink-0 text-blue-40"
-                  aria-hidden="true"
-                />
-                <div className="min-w-0">
-                  <p className="text-grey-90 text-sm truncate">{file.name}</p>
-                  <p className="text-grey-70 text-xs">
-                    {formatFileSize(file.size)}
-                    {uploading ? " · Uploading..." : ""}
-                  </p>
+              <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+                <div className="min-w-0 flex items-center gap-2">
+                  <FileSpreadsheet
+                    className="h-4 w-4 shrink-0 text-blue-40"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-grey-90 text-sm truncate">{file.name}</p>
+                    <p className="text-grey-70 text-xs">
+                      {formatFileSize(file.size)}
+                      {uploading ? " · Uploading..." : ""}
+                    </p>
+                  </div>
                 </div>
+                {!uploading && (
+                  <button
+                    type="button"
+                    className="w-6 h-6 flex items-center justify-center shrink-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-40"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => {
+                      setFile(null);
+                      setResult(null);
+                    }}
+                  >
+                    <X className="h-4 w-4 text-grey-70" />
+                  </button>
+                )}
               </div>
-              {!uploading && (
-                <button
-                  type="button"
-                  className="w-6 h-6 flex items-center justify-center shrink-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-40"
-                  aria-label={`Remove ${file.name}`}
-                  onClick={() => {
-                    setFile(null);
-                    setResult(null);
-                  }}
-                >
-                  <X className="h-4 w-4 text-grey-70" />
-                </button>
-              )}
+              <ImportFilePreview
+                file={file}
+                errors={result && !result.success ? result.errors : undefined}
+              />
             </div>
           )}
 
@@ -272,7 +336,7 @@ export default function UploadDataPanel({
               type="button"
               className="p-3 bg-white rounded-lg border border-blue-40 text-blue-40 text-base leading-normal disabled:opacity-50"
               onClick={handleDownloadTemplate}
-              disabled={downloading}
+              disabled={downloading || loadingDiseases || noDiseases}
             >
               {downloading ? "Downloading..." : "Download template (.xlsx)"}
             </button>
@@ -282,7 +346,7 @@ export default function UploadDataPanel({
                 className={`p-3 rounded-lg text-base leading-normal cursor-pointer ${file
                     ? "bg-white border border-blue-40 text-blue-40"
                     : "bg-blue-40 text-white"
-                  } ${uploading ? "opacity-50 pointer-events-none" : ""}`}
+                  } ${uploading || loadingDiseases || noDiseases ? "opacity-50 pointer-events-none" : ""}`}
               >
                 {file ? "Choose another file" : "Upload File"}
                 <input
@@ -290,7 +354,7 @@ export default function UploadDataPanel({
                   accept=".xlsx"
                   className="hidden"
                   onChange={handleFileChange}
-                  disabled={uploading}
+                  disabled={uploading || loadingDiseases || noDiseases}
                 />
               </label>
 
@@ -299,7 +363,7 @@ export default function UploadDataPanel({
                   type="button"
                   className="p-3 bg-blue-40 rounded-lg text-white text-base leading-normal disabled:opacity-50"
                   onClick={handleUpload}
-                  disabled={uploading}
+                  disabled={uploading || loadingDiseases || noDiseases}
                 >
                   {uploading ? "Uploading..." : "Upload"}
                 </button>
@@ -308,18 +372,19 @@ export default function UploadDataPanel({
           </div>
 
           {result && !result.success && (
-            <div className="self-stretch max-h-64 overflow-y-auto flex-col gap-2 flex bg-red-50 border border-red-200 rounded p-4">
-              <p className="text-red-600 font-semibold text-sm">
-                {result.errors.length} issue(s) found — nothing was imported.
-                Fix these in the file and re-upload.
-              </p>
-              {result.errors.map((err, i) => (
-                <p key={i} className="text-red-600 text-sm">
-                  Row {err.row}
-                  {err.column ? ` — ${err.column}` : ""}: {err.message}
-                </p>
-              ))}
-            </div>
+            <ImportErrorSummary
+              errors={result.errors}
+              selected={{ diseaseGroup, section }}
+              availableDiseaseGroups={diseaseGroups.map((group) => group.id)}
+              onSwitchTemplate={(template) => {
+                // The file stays selected, so Upload sends it again as the
+                // template it was detected to be.
+                setSection(template.section);
+                setDiseaseGroup(template.diseaseGroup);
+                setResult(null);
+                setUploadedFile(null);
+              }}
+            />
           )}
         </>
       )}

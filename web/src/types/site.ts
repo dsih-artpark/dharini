@@ -14,7 +14,6 @@ export type Site = {
   diseaseIds?: string[];
   siteOwnerName?: string;
   siteOwnerNumber?: number;
-  workerNumber?: number;
   address?: string;
   pinCode?: number;
   latitude?: number;
@@ -40,7 +39,8 @@ export type Site = {
   nextCollectionDate?: string;
   collectionLastScheduleDate?: string;
   collectionExpiryDate?: string;
-  collectionCollector?: string | User;
+  // Sent as user ids, primary first; returned as the users, in that order.
+  collectionCollectors?: (string | User)[];
   createdBy?: User;
   createdAt?: string;
   updatedAt?: string;
@@ -68,6 +68,7 @@ export type ExploreSite = {
     positiveSites: number;
     negativeSites: number;
     positiveSitesCoordinates: {
+      siteId?: string;
       coordinates: Coordinate;
       totalPositiveSampleCount?: number;
       totalNegativeSampleCount?: number;
@@ -80,6 +81,7 @@ export type ExploreSite = {
   }[];
   diseaseFreeSiteCount: number;
   diseaseFreeSitesCoordinates: {
+    siteId?: string;
     coordinates: Coordinate;
     siteName: string;
     totalPositiveSampleCount: number;

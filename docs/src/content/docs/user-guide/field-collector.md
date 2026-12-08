@@ -123,7 +123,6 @@ To see visits that have not yet uploaded, tap **View Pending Visits** at the bot
    - The disease or diseases being monitored at this site
    - The farm type and the site type
    - Whether the site is **Private**, **Government** or **Corporate**
-   - **No. of Workers**
 3. Fill in the **Site Address**: **Address**, **State**, **District** and **Pincode**.
 4. Set the location. Tap **Use My Current Location**, or type the **Latitude** and **Longitude**.
 5. Under **Contact Details**, enter the contact person's **Name** and **Phone Number** (10 digits).

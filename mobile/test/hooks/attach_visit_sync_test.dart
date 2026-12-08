@@ -51,7 +51,7 @@ void main() {
       ..regionId = 'district_572'
       ..latitude = 13.04
       ..longitude = 77.59
-      ..collectionCollector = 'u1');
+      ..collectionCollectors = ListBuilder(['u1']));
     final visit = CreateVisitDto((b) => b
       ..siteId = 'local-site-1'
       ..collectorId = 'u1'
@@ -111,6 +111,27 @@ void main() {
     expect(queue.isEmpty, isTrue);
   });
 
+  test(
+      'a site queued by a build from before several collectors keeps its collector',
+      () async {
+    await queueSiteAndVisit();
+    // As an older build queued it: the single `collectionCollector` id.
+    final key = queue.keys.first;
+    final entry = Map<dynamic, dynamic>.from(queue.get(key));
+    final payload = Map<String, dynamic>.from(entry['payload'] as Map)
+      ..remove('collectionCollectors')
+      ..['collectionCollector'] = 'u1';
+    await queue.put(key, {...entry, 'payload': payload});
+    final server = _FakeServer(overdue: const [], overdueUp: true);
+
+    await syncChangesToServerQueue(clientFor(server), 'PNIAW2');
+
+    expect(server.sitesPosted, hasLength(1));
+    final body = server.sitesPosted.single.data as Map;
+    expect(body['collectionCollectors'], ['u1']);
+    expect(body.containsKey('collectionCollector'), isFalse);
+  });
+
   test('a visit with no overdue round and no visit today is still posted',
       () async {
     await queueSiteAndVisit();
@@ -121,6 +142,44 @@ void main() {
     expect(server.visitsPosted, hasLength(1));
     expect(visitIdMap.get('local-visit-1'), 'server-visit-1');
     expect(queue.isEmpty, isTrue);
+  });
+
+  test('a site whose name is taken is reported, and discarding it leaves nothing',
+      () async {
+    await queueSiteAndVisit();
+    for (final box in ['sites', 'siteDto']) {
+      await Hive.box(box).put('local-site-1', {'name': 'Hebbal Farm'});
+      await Hive.box(box).put('local-site-2', {'name': 'Other Farm'});
+    }
+    await visits.put('local-visit-1', {'id': 'local-visit-1'});
+    final server = _FakeServer(overdue: const [], overdueUp: true)
+      ..siteStatus = 409;
+
+    final result = await syncChangesToServerQueue(clientFor(server), 'PNIAW2');
+
+    expect(result.duplicateSiteIds, {'local-site-1'});
+    expect(server.visitsPosted, isEmpty);
+
+    // Another site still waiting to sync must survive the discard.
+    await queue.add({'type': 'site', 'id': 'local-site-2'});
+    await discardLocalSite('local-site-1', 'local-visit-1');
+
+    expect(queue.values.map((e) => e['id']), ['local-site-2']);
+    expect(Hive.box('sites').keys, ['local-site-2']);
+    expect(Hive.box('siteDto').keys, ['local-site-2']);
+    expect(visits.isEmpty, isTrue);
+  });
+
+  test('a site that failed for another reason stays queued to retry', () async {
+    await queueSiteAndVisit();
+    final server = _FakeServer(overdue: const [], overdueUp: true)
+      ..siteStatus = 500;
+
+    final result = await syncChangesToServerQueue(clientFor(server), 'PNIAW2');
+
+    expect(result.hasErrors, isTrue);
+    expect(result.duplicateSiteIds, isEmpty);
+    expect(queue.values.map((e) => e['id']), ['local-site-1', 'local-visit-1']);
   });
 }
 
@@ -133,6 +192,9 @@ class _FakeServer implements HttpClientAdapter {
 
   /// When false the overdue lookup fails with a 500, as a dropped connection would.
   bool overdueUp;
+
+  /// The status a site create is answered with; anything but 201 refuses it.
+  int siteStatus = 201;
   final sitesPosted = <RequestOptions>[];
   final visitsPosted = <RequestOptions>[];
 
@@ -145,6 +207,9 @@ class _FakeServer implements HttpClientAdapter {
     final isPost = options.method == 'POST';
     if (isPost && options.path.endsWith('/sites')) {
       sitesPosted.add(options);
+      if (siteStatus != 201) {
+        return _json(siteStatus, {'success': false, 'message': 'refused'});
+      }
       return _json(201, {
         'success': true,
         'message': 'ok',
