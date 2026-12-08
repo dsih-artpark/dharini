@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:es_client/es_client.dart';
 import 'package:es_platform_mobile/hooks/api.dart';
 import 'package:es_platform_mobile/hooks/auth.dart';
+import 'package:es_platform_mobile/services/database_service.dart';
 import 'package:es_platform_mobile/managers/location_manager.dart';
 import 'package:es_platform_mobile/providers/connectivity_provider.dart';
 import 'package:es_platform_mobile/services/connectivity_service.dart';
@@ -23,7 +24,6 @@ import 'package:es_platform_mobile/views/sites/widgets/shedulecollection.dart';
 import 'package:es_platform_mobile/widgets/image_upload_grid.dart';
 import 'package:http/http.dart' as http;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_dragmarker/flutter_map_dragmarker.dart';
@@ -49,7 +49,6 @@ class CreateSite extends HookWidget {
         "--- CreateSite build --- origin: $origin, collectorId: $collectorId"); // Print origin/collectorId on build
     // Initialize controllers with empty strings
     final sitenameController = useTextEditingController(text: '');
-    final noofworkersController = useTextEditingController(text: '');
     final addressController = useTextEditingController(text: '');
     final pincodeController = useTextEditingController(text: '');
     final contactnameController = useTextEditingController(text: '');
@@ -223,7 +222,6 @@ class CreateSite extends HookWidget {
     final farmTypeKey = useMemoized(() => GlobalKey());
     final siteTypeKey = useMemoized(() => GlobalKey());
     final consentKey = useMemoized(() => GlobalKey());
-    final workersKey = useMemoized(() => GlobalKey());
     final stateKey = useMemoized(() => GlobalKey());
     final districtKey = useMemoized(() => GlobalKey());
     final pincodeKey = useMemoized(() => GlobalKey());
@@ -274,19 +272,6 @@ class CreateSite extends HookWidget {
       if (collectionConsent.value == null) {
         print("Validation failed: collectionConsent null");
         errors['consent'] = 'Collection consent is required';
-      }
-
-      // if (noofworkersController.text.isEmpty) {
-      //   print("Validation failed: workers empty");
-      //   errors['workers'] = 'Number of workers is required';
-      // }
-
-      // Optional, but if filled in it must be a whole number - otherwise the
-      // int.tryParse(...) ?? 0 at submit silently saves it as 0.
-      final workersText = noofworkersController.text.trim();
-      if (workersText.isNotEmpty && int.tryParse(workersText) == null) {
-        print("Validation failed: workers not a number");
-        errors['workers'] = 'Enter a valid number';
       }
 
       if (addressController.text.isEmpty) {
@@ -374,7 +359,6 @@ class CreateSite extends HookWidget {
         'farmType': farmTypeKey,
         'siteType': siteTypeKey,
         'consent': consentKey,
-        'workers': workersKey,
         'state': stateKey,
         'district': districtKey,
         'pincode': pincodeKey,
@@ -825,6 +809,20 @@ class CreateSite extends HookWidget {
                 isLoading: collectorCollectors.isLoading,
               ),
             ),
+            if (projectId != null &&
+                !collectorCollectors.isLoading &&
+                !DatabaseService.areCollectorsCached(projectId))
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    "Other collectors couldn't be loaded. Connect to the "
+                    'internet to see them.',
+                    style: TextStyle(color: AppColors.textWeak, fontSize: 12),
+                  ),
+                ),
+              ),
             if (validationErrors.value['collector'] != null)
               _buildErrorText(validationErrors.value['collector']!),
           ],
@@ -1126,7 +1124,6 @@ class CreateSite extends HookWidget {
                   .where((d) => selectedDiseaseIds.value.contains(d.id))
                   .toList(),
           pinCode: int.tryParse(pincodeController.text) ?? 0,
-          workerNumber: int.tryParse(noofworkersController.text) ?? 0,
           comment: commentController.text,
           time: timeController.text,
           duration: int.tryParse(durationController.text) ?? 0,
@@ -1195,10 +1192,11 @@ class CreateSite extends HookWidget {
         }
 
         // Sync to backend if online
+        SyncQueueResult? syncResult;
         if (isOnline.value && projectId != null && projectId.isNotEmpty) {
           try {
             print('[Sync] Syncing newly created site...');
-            await syncChangesToServerQueue(api, projectId)
+            syncResult = await syncChangesToServerQueue(api, projectId)
                 .timeout(const Duration(seconds: 20));
             print('[Sync] Site and visit synced successfully');
           } catch (syncError) {
@@ -1206,7 +1204,7 @@ class CreateSite extends HookWidget {
             print('[Sync] First sync attempt failed: $syncError. Retrying...');
             await Future.delayed(const Duration(seconds: 3));
             try {
-              await syncChangesToServerQueue(api, projectId)
+              syncResult = await syncChangesToServerQueue(api, projectId)
                   .timeout(const Duration(seconds: 20));
               print('[Sync] Retry sync succeeded');
             } catch (retryError) {
@@ -1217,6 +1215,23 @@ class CreateSite extends HookWidget {
         } else {
           print(
               '[Sync] Skipping sync - offline or no project ID. Project ID: $projectId, isOnline: ${isOnline.value}');
+        }
+
+        // The name is taken: keep nothing, and leave the form open so the user
+        // can change it.
+        if (context.mounted &&
+            syncResult != null &&
+            syncResult.duplicateSiteIds.contains(localSiteId)) {
+          await discardLocalSite(localSiteId, localVisitId);
+          if (!context.mounted) return;
+          final message =
+              'A site named "${localSite!.name}" already exists in this project.';
+          validationErrors.value = {'sitename': message};
+          scrollToFirstError();
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message), backgroundColor: Colors.red),
+          );
+          return;
         }
 
         // Invalidate sites query to show the newly created site immediately
@@ -1667,32 +1682,6 @@ class CreateSite extends HookWidget {
                           ),
                           if (validationErrors.value['consent'] != null)
                             _buildErrorText(validationErrors.value['consent']!),
-                          SizedBox(height: Spacing.space(4)),
-                          KeyedSubtree(
-                            key: workersKey,
-                            child: AppTextField(
-                              label: 'No. of Workers',
-                              placeholder: 'Enter Number',
-                              keyboardType: TextInputType.number,
-                              // Digits only; 9 keeps it inside the backend's
-                              // integer column.
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(9),
-                              ],
-                              controller: noofworkersController,
-                              onChanged: (value) {
-                                if (value.isNotEmpty) {
-                                  final newErrors = Map<String, String>.from(
-                                      validationErrors.value);
-                                  newErrors.remove('workers');
-                                  validationErrors.value = newErrors;
-                                }
-                              },
-                            ),
-                          ),
-                          if (validationErrors.value['workers'] != null)
-                            _buildErrorText(validationErrors.value['workers']!),
                         ],
                       ),
                     ),

@@ -99,6 +99,18 @@ export class GeoLensController {
     return { success: true, count: data.length, data };
   }
 
+  // ── Livestock Census ────────────────────────────────────────────────────
+
+  @Get('livestock-census')
+  @ApiOperation({
+    summary:
+      'Get livestock head counts per district (latest census loaded), by species with rural/urban and male/female splits, and the district area for density',
+  })
+  async getLivestockCensus() {
+    const data = await this.geoLensService.getLivestockCensus();
+    return { success: true, count: data.length, data };
+  }
+
   // ── Water Boundaries (GeoJSON) ──────────────────────────────────────────
 
   @Get('water-boundaries')

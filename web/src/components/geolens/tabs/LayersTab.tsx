@@ -1,9 +1,15 @@
-import { Check, Crosshair } from "lucide-react";
+import { Check, ChevronDown, Crosshair, Map as MapIcon } from "lucide-react";
 import {
   BASE_MAPS,
   type BaseMapKey,
+  type LivestockMeasure,
+  type LivestockSpecies,
 } from "@/src/app/(dashboard)/geolens/types";
-import { LayerRow, Step, Switch } from "./controls";
+import {
+  LIVESTOCK_MEASURES,
+  LIVESTOCK_SPECIES,
+} from "../census/livestockCensus";
+import { LayerRow, Segmented, Step, Switch } from "./controls";
 
 // Two-tone swatch per base map so the options are recognisable at a glance.
 const SWATCH: Record<BaseMapKey, [string, string]> = {
@@ -26,6 +32,15 @@ interface LayersTabProps {
   setShowCattleMarketLayer: (value: boolean) => void;
   cattleMarketCount?: number;
   isCattleMarketLoading: boolean;
+  showLivestockCensusLayer: boolean;
+  setShowLivestockCensusLayer: (value: boolean) => void;
+  isLivestockCensusLoading: boolean;
+  livestockSpecies: LivestockSpecies;
+  setLivestockSpecies: (value: LivestockSpecies) => void;
+  /** District areas are loaded, so the layer can also shade by density. */
+  hasLivestockDensity: boolean;
+  livestockMeasure: LivestockMeasure;
+  setLivestockMeasure: (value: LivestockMeasure) => void;
 }
 
 export function LayersTab(props: LayersTabProps) {
@@ -43,6 +58,14 @@ export function LayersTab(props: LayersTabProps) {
     setShowCattleMarketLayer,
     cattleMarketCount,
     isCattleMarketLoading,
+    showLivestockCensusLayer,
+    setShowLivestockCensusLayer,
+    isLivestockCensusLoading,
+    livestockSpecies,
+    setLivestockSpecies,
+    hasLivestockDensity,
+    livestockMeasure,
+    setLivestockMeasure,
   } = props;
 
   return (
@@ -138,6 +161,66 @@ export function LayersTab(props: LayersTabProps) {
             />
           }
         />
+        <LayerRow
+          icon={<MapIcon size={15} />}
+          title="Livestock census (2019)"
+          hint={
+            livestockMeasure === "density"
+              ? "Animals per km² in each district"
+              : "Head count per district"
+          }
+          loading={isLivestockCensusLoading}
+          control={
+            <Switch
+              label="Livestock census"
+              checked={showLivestockCensusLayer}
+              onChange={setShowLivestockCensusLayer}
+            />
+          }
+        >
+          {showLivestockCensusLayer && (
+            <div className="flex flex-col gap-1">
+              {hasLivestockDensity && (
+                <div className="mb-1">
+                  <Segmented
+                    label="Shade districts by"
+                    value={livestockMeasure}
+                    options={LIVESTOCK_MEASURES}
+                    onChange={setLivestockMeasure}
+                  />
+                </div>
+              )}
+              <label
+                htmlFor="geolens-census-species"
+                className="text-xs text-grey-60"
+              >
+                Species
+              </label>
+              {/* Our own chevron: the browser's sits flush against the border */}
+              <div className="relative">
+                <select
+                  id="geolens-census-species"
+                  value={livestockSpecies}
+                  onChange={(e) =>
+                    setLivestockSpecies(e.target.value as LivestockSpecies)
+                  }
+                  className="h-9 w-full min-w-0 appearance-none rounded-lg border border-grey-30 bg-white pl-2.5 pr-8 text-[13px] text-grey-80"
+                >
+                  {LIVESTOCK_SPECIES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={14}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-grey-60"
+                />
+              </div>
+            </div>
+          )}
+        </LayerRow>
       </Step>
     </>
   );

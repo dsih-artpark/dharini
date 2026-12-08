@@ -7,6 +7,11 @@ import type {
   CattleMarket,
   CustomGeoJson,
   LeafletRefType,
+  LivestockCensusDistrict,
+  LivestockCensusLayerData,
+  LivestockCounts,
+  LivestockMeasure,
+  LivestockSpecies,
   PoultryFarm,
   Site,
   SurveillanceCounts,
@@ -29,6 +34,15 @@ import {
   type ForecastGridLayerData,
 } from "./compare/forecastGrid";
 import { createSiteDotIcon } from "@/src/components/monitor/diseases/site-dot-icon";
+import {
+  CENSUS_NO_DATA_COLOR,
+  LIVESTOCK_SPECIES,
+  censusColor,
+  censusValue,
+  formatDensity,
+  speciesLabel,
+  type CensusBin,
+} from "./census/livestockCensus";
 
 // Site names are typed in by users; escape them before they go into HTML
 const escapeHtml = (text: string) =>
@@ -624,6 +638,145 @@ function NativePoultryClusterLayer({
   return null;
 }
 
+const censusCountsHtml = (counts: LivestockCounts) => {
+  const n = (v: number) => v.toLocaleString();
+  return `<div style="color: #7f8c8d; font-size: 10px;">Rural ${n(counts.rural)} · Urban ${n(counts.urban)}</div>
+      <div style="color: #7f8c8d; font-size: 10px;">Male ${n(counts.male)} · Female ${n(counts.female)}</div>`;
+};
+
+/** What a district's density is made of, and its area's note if it has one. */
+const censusDensityHtml = (
+  district: LivestockCensusDistrict,
+  species: LivestockSpecies,
+) => {
+  const total = (district.species[species]?.total ?? 0).toLocaleString();
+  const area = district.areaSqKm
+    ? `${Math.round(district.areaSqKm).toLocaleString()} km²`
+    : "not available";
+  // Leaflet tooltips don't wrap by default; the note is a sentence
+  const note = district.areaNote
+    ? `<div style="color: #7f8c8d; font-size: 10px; margin-top: 3px; white-space: normal; max-width: 210px;">${escapeHtml(district.areaNote)}</div>`
+    : "";
+  return `<div style="color: #7f8c8d; font-size: 10px;">Head count ${total} · Area ${area}</div>${note}`;
+};
+
+/** Hover card for one district: the picked species with its splits (or, for
+ *  density, its head count and area), then every species for comparison. */
+const censusTooltipHtml = (
+  outlineName: string,
+  district: LivestockCensusDistrict | undefined,
+  species: LivestockSpecies,
+  measure: LivestockMeasure,
+) => {
+  const wrap = (body: string) =>
+    `<div style="font-family: 'Inter', sans-serif; font-size: 11px; padding: 4px 6px; min-width: 170px;">${body}</div>`;
+  if (!district)
+    return wrap(
+      `<strong style="color: #2c3e50;">${escapeHtml(outlineName)}</strong>
+      <div style="color: #7f8c8d; font-size: 10px; margin-top: 2px;">No census figures for this district</div>`,
+    );
+
+  const picked = district.species[species];
+  const figure = (s: LivestockSpecies) => {
+    const value = censusValue(district, s, measure);
+    if (value === null) return "–";
+    return measure === "density"
+      ? formatDensity(value)
+      : value.toLocaleString();
+  };
+  const others = LIVESTOCK_SPECIES.map(({ value, label }) => {
+    const weight = value === species ? "font-weight: 700;" : "";
+    return `<div style="display: flex; justify-content: space-between; gap: 12px; ${weight}"><span>${label}</span><span>${figure(value)}</span></div>`;
+  }).join("");
+
+  return wrap(
+    `<strong style="color: #2c3e50;">${escapeHtml(district.districtName)}</strong>
+    <div style="color: #7f8c8d; font-size: 10px;">${escapeHtml(district.stateName)} · ${district.censusYear} census</div>
+    <div style="margin-top: 4px;">${speciesLabel(species)}: <strong>${figure(species)}</strong>${measure === "density" && district.areaSqKm ? " per km²" : ""}</div>
+    ${measure === "density" ? censusDensityHtml(district, species) : picked ? censusCountsHtml(picked) : ""}
+    <div style="border-top: 1px solid #ecf0f1; margin-top: 4px; padding-top: 3px; font-size: 10px; color: #2c3e50;">${others}</div>`,
+  );
+};
+
+const CENSUS_OUTLINE = { color: "#ffffff", weight: 0.6, opacity: 0.9 };
+
+/**
+ * Livestock census: every district filled by the picked species' head count
+ * or density (bins shared with the legend), grey where there is no figure.
+ * Drawn behind the other vector layers, so the state borders and wetland
+ * outlines stay on top; hovering a district shows its numbers.
+ */
+function LivestockCensusLayer({
+  L,
+  useMap,
+  data,
+  species,
+  measure,
+  bins,
+}: {
+  L: typeof Leaflet;
+  useMap: () => Leaflet.Map;
+  data: LivestockCensusLayerData;
+  species: LivestockSpecies;
+  measure: LivestockMeasure;
+  bins: CensusBin[];
+}) {
+  const map = useMap();
+  const byDistrict = useMemo(
+    () => new Map(data.districts.map((d) => [d.lgdDistrictCode, d])),
+    [data.districts],
+  );
+
+  useEffect(() => {
+    if (!data.outlines) return;
+
+    const layer = L.geoJSON(data.outlines, {
+      style: (feature) => {
+        const district = byDistrict.get(String(feature?.properties.id));
+        const value = district && censusValue(district, species, measure);
+        if (value === undefined || value === null)
+          return {
+            ...CENSUS_OUTLINE,
+            fillColor: CENSUS_NO_DATA_COLOR,
+            fillOpacity: 0.35,
+          };
+        return {
+          ...CENSUS_OUTLINE,
+          fillColor: censusColor(value, bins),
+          fillOpacity: 0.75,
+        };
+      },
+      onEachFeature: (feature, l) => {
+        const district = byDistrict.get(String(feature.properties.id));
+        l.bindTooltip(
+          censusTooltipHtml(
+            feature.properties.name,
+            district,
+            species,
+            measure,
+          ),
+          { sticky: true },
+        );
+        l.on({
+          mouseover: (e) =>
+            (e.target as Leaflet.Path).setStyle({
+              weight: 2,
+              color: "#2c3e50",
+            }),
+          mouseout: (e) => layer.resetStyle(e.target as Leaflet.Path),
+        });
+      },
+    });
+    layer.addTo(map);
+    layer.bringToBack();
+    return () => {
+      layer.remove();
+    };
+  }, [L, map, data.outlines, byDistrict, species, measure, bins]);
+
+  return null;
+}
+
 function NativeCattleMarketClusterLayer({
   L,
   useMap,
@@ -769,6 +922,16 @@ interface DashboardMapProps {
   showPoultryLayer: boolean;
   showBufferPoultry: boolean;
   showCattleMarketLayer: boolean;
+  /** Livestock census: the figures and outlines (null until loaded), the
+   *  species and measure picked and their colour bins. Drawn while `show` is
+   *  on. */
+  livestockCensus?: {
+    show: boolean;
+    data: LivestockCensusLayerData | null;
+    species: LivestockSpecies;
+    measure: LivestockMeasure;
+    bins: CensusBin[];
+  };
   showHeatmap: boolean;
   showBuffer: boolean;
   viewportZoom: number;
@@ -826,6 +989,7 @@ export function DashboardMap(props: DashboardMapProps) {
     showPoultryLayer,
     showBufferPoultry,
     showCattleMarketLayer,
+    livestockCensus,
     showHeatmap,
     showBuffer,
     // viewportZoom, removed to satisfy ESLint
@@ -1122,6 +1286,17 @@ export function DashboardMap(props: DashboardMapProps) {
                     }}
                   />
                 )}
+
+              {livestockCensus?.show && livestockCensus.data && (
+                <LivestockCensusLayer
+                  L={L}
+                  useMap={useMap}
+                  data={livestockCensus.data}
+                  species={livestockCensus.species}
+                  measure={livestockCensus.measure}
+                  bins={livestockCensus.bins}
+                />
+              )}
 
               {(showPoultryLayer || showBufferPoultry) && (
                 <NativePoultryClusterLayer

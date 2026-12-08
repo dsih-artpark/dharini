@@ -6,6 +6,8 @@ import type {
   CattleMarket,
   CustomGeoJson,
   Disease,
+  DistrictOutlines,
+  LivestockCensusLayerData,
   PoultryFarm,
   Site,
   ViewportBounds,
@@ -208,6 +210,32 @@ export async function getAllCattleMarkets(): Promise<CattleMarket[]> {
       operatingDay: day !== "" ? day : null,
     };
   });
+}
+
+/**
+ * Fetch the livestock census (head counts per district) and the district
+ * outlines it is drawn on, together. Used when the Livestock census layer is
+ * toggled on. Either can come back empty: no census loaded on this
+ * deployment, or the outline file failed to load.
+ *
+ * The outlines are the Risk Map's LGD district outlines (see
+ * components/geolens/risk/lgdRegions.ts), merged from the per-state files in
+ * public/data/boundaries into one file so the all-India view is one request.
+ */
+export async function getLivestockCensusLayer(): Promise<LivestockCensusLayerData> {
+  const [censusRes, outlines] = await Promise.all([
+    fetchJson(`/geolens/livestock-census`),
+    fetch("/data/india-district-outlines.json")
+      .then((r) => (r.ok ? (r.json() as Promise<DistrictOutlines>) : null))
+      .catch(() => null),
+  ]);
+  return {
+    districts:
+      censusRes && censusRes.success && Array.isArray(censusRes.data)
+        ? censusRes.data
+        : [],
+    outlines,
+  };
 }
 
 /**

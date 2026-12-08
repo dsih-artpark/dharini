@@ -174,6 +174,9 @@ class DatabaseService {
         .toList();
   }
 
+  static bool areCollectorsCached(String projectId) =>
+      Hive.box('collectors').containsKey(projectId);
+
   static Future<bool> areDistrictsCached(String stateId) async {
     final box = Hive.box(boxDistrictList);
     return box.containsKey(stateId);

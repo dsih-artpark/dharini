@@ -268,29 +268,6 @@ export default function SiteDetails() {
                     </p>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-3">
-                  <DetailIcon>
-                    <svg
-                      xmlns="http://www.w3.org/2000/svg"
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                    >
-                      <path
-                        d="M16 11C17.657 11 19 9.657 19 8C19 6.343 17.657 5 16 5C14.343 5 13 6.343 13 8C13 9.657 14.343 11 16 11ZM8 11C9.657 11 11 9.657 11 8C11 6.343 9.657 5 8 5C6.343 5 5 6.343 5 8C5 9.657 6.343 11 8 11ZM8 13C5.67 13 1 14.17 1 16.5V19H15V16.5C15 14.17 10.33 13 8 13ZM16 13C15.71 13 15.38 13.02 15.03 13.05C16.19 13.89 17 15.02 17 16.5V19H23V16.5C23 14.17 18.33 13 16 13Z"
-                        fill="currentColor"
-                      />
-                    </svg>
-                  </DetailIcon>
-                  <div>
-                    <p className="text-xs text-grey-60">Total Workers</p>
-                    <p className="text-sm font-medium text-grey-90">
-                      {siteDetail?.workerNumber ?? 0}
-                    </p>
-                  </div>
-                </div>
               </div>
             </div>
           </div>

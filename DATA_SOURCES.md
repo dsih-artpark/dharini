@@ -16,7 +16,7 @@ Last reviewed: 2026-10-21.
 | [Wetland inventory](#wetland-inventory)         | `backend/src/seeder/data/wetlands_merged.csv.gz`              | National Wetland Inventory and Assessment, MoEFCC and ISRO | Free reuse with credit (portal terms)         |
 | [India state outlines](#india-state-outlines)   | `web/public/maps/india.geojson`                               | SimpleMaps                                                 | CC-BY-4.0                                     |
 
-Two map layers ship without data; see
+Three map layers ship without data; see
 [Layers you supply yourself](#layers-you-supply-yourself).
 
 ---
@@ -134,7 +134,7 @@ Two map layers ship without data; see
 ## Layers you supply yourself
 
 Dharini and its Docker images do not include poultry farm or livestock market
-lists. To show these layers, put your own files in the
+lists, or livestock census counts. To show these layers, put your own files in the
 [`geolens-data`](geolens-data/README.md) folder; the README there has the steps.
 Use data you have the right to use, and leave phone numbers and email addresses
 empty unless you have a lawful basis to store them.
@@ -143,6 +143,19 @@ empty unless you have a lawful basis to store them.
 | ----------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | Poultry farms     | `list-of-poultry-farms-in-india.csv` | `name`, `address`, `phone`, `email`, `lat`, `lng`, `url`, `rating_count`, `star_count`, `country`, `state`, `city`, `zip`                    | `bio_poultry_farms`  |
 | Livestock markets | `cattle-market.csv`                  | `market_name`, `operating_day`, `latitude`, `longitude`, `lgd_district`, `district`, `lgd_state`, `state`, and optionally `remark` (ignored) | `bio_cattle_markets` |
+| Livestock census  | `20th-livestock-census-district-level.csv` | `year`, `state.lgd_code`, `state.name`, `district.lgd_code`, `district.name`, `locality` (rural/urban), `sex` (male/female), `species`, `count`, read by header name in any order; other columns are ignored | `bio_livestock_census` |
+| Livestock census, density (optional) | `livestock-census-district-areas.csv` | `year`, `district.lgd_code`, `area_sq_km`, `note` (may be empty), read by header name in any order; other columns are ignored | `bio_livestock_census_areas` |
+
+The livestock census layer shades each district by head count, so its
+`district.lgd_code` values must be Local Government Directory district codes;
+districts are matched to their outlines by that code.
+
+With the areas file, the layer can also shade by density (animals per sq km).
+`area_sq_km` must be the area the census counts cover, for the census `year`:
+where the census counts two districts as one, give their combined area. Do not
+measure it from the map's outlines, which are newer than the 2019 census. A
+district without a row has no density. `note` is shown when hovering over the
+district, for example to say that its density needs care.
 
 ---
 

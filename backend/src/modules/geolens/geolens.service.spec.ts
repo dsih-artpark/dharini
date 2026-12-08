@@ -23,6 +23,7 @@ describe('GeoLensService.getSites', () => {
       unused, // poultry farms
       unused, // water boundaries
       unused, // cattle markets
+      unused, // livestock census
       siteRepo as any,
       unused, // diseases
       projectRepo as any,
@@ -76,5 +77,78 @@ describe('GeoLensService.getSites', () => {
     const [sql, params] = siteRepo.query.mock.calls[0];
     expect(sql).not.toContain('WHERE');
     expect(params).toEqual([]);
+  });
+});
+
+describe('GeoLensService.getLivestockCensus', () => {
+  // pg returns SUM(integer) as a bigint string
+  const row = (district: string, species: string, total: string) => ({
+    censusYear: 2019,
+    lgdStateCode: '1',
+    stateName: 'JAMMU AND KASHMIR',
+    lgdDistrictCode: district,
+    districtName: `District ${district}`,
+    // Only district 1 has an area loaded
+    areaSqKm: district === '1' ? 2729.185 : null,
+    areaNote: null,
+    species,
+    total,
+    rural: '7',
+    urban: '3',
+    male: '4',
+    female: '6',
+  });
+
+  const build = (rows: object[]) => {
+    const censusRepo = { query: jest.fn().mockResolvedValue(rows) };
+    const unused = {} as any;
+    const service = new GeoLensService(
+      unused, // wetlands
+      unused, // poultry farms
+      unused, // water boundaries
+      unused, // cattle markets
+      censusRepo as any,
+      unused, // sites
+      unused, // diseases
+      unused, // projects
+      unused, // tenant scope
+    );
+    return { service, censusRepo };
+  };
+
+  it('groups the species rows under one entry per district, as numbers', async () => {
+    const { service } = build([
+      row('1', 'cattle', '10'),
+      row('1', 'goat', '10'),
+      row('2', 'cattle', '10'),
+    ]);
+
+    const result = await service.getLivestockCensus();
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({
+      censusYear: 2019,
+      lgdStateCode: '1',
+      stateName: 'JAMMU AND KASHMIR',
+      lgdDistrictCode: '1',
+      districtName: 'District 1',
+      areaSqKm: 2729.185,
+      areaNote: null,
+      species: {
+        cattle: { total: 10, rural: 7, urban: 3, male: 4, female: 6 },
+        goat: { total: 10, rural: 7, urban: 3, male: 4, female: 6 },
+      },
+    });
+    expect(Object.keys(result[1].species)).toEqual(['cattle']);
+    expect(result[1].areaSqKm).toBeNull();
+  });
+
+  it('reads only the latest census year loaded', async () => {
+    const { service, censusRepo } = build([]);
+
+    await expect(service.getLivestockCensus()).resolves.toEqual([]);
+    expect(censusRepo.query.mock.calls[0][0]).toContain(
+      'SELECT MAX("censusYear") FROM bio_livestock_census',
+    );
   });
 });

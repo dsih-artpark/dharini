@@ -10,7 +10,6 @@ import 'package:es_platform_mobile/utils/map_tile_provider.dart';
 import 'package:es_platform_mobile/views/sites/widgets/dropdown.dart';
 import 'package:es_platform_mobile/widgets/image_upload_grid.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_dragmarker/flutter_map_dragmarker.dart';
@@ -92,7 +91,6 @@ class EditSite extends HookWidget {
     final farmTypeKey = useMemoized(() => GlobalKey());
     final siteTypeKey = useMemoized(() => GlobalKey());
     final consentKey = useMemoized(() => GlobalKey());
-    final workersKey = useMemoized(() => GlobalKey());
     final stateKey = useMemoized(() => GlobalKey());
     final districtKey = useMemoized(() => GlobalKey());
     final pincodeKey = useMemoized(() => GlobalKey());
@@ -105,7 +103,6 @@ class EditSite extends HookWidget {
 
     // Controllers
     final sitenameController = useTextEditingController();
-    final noofworkersController = useTextEditingController();
     final addressController = useTextEditingController();
     final pincodeController = useTextEditingController();
     final contactnameController = useTextEditingController();
@@ -126,7 +123,6 @@ class EditSite extends HookWidget {
 
         // Populate text controllers
         sitenameController.text = site.name;
-        noofworkersController.text = site.workerNumber?.toString() ?? '';
         addressController.text = site.address ?? '';
         pincodeController.text = site.pinCode?.toString() ?? '';
         contactnameController.text = site.siteOwnerName ?? '';
@@ -235,7 +231,6 @@ class EditSite extends HookWidget {
         'farmType': farmTypeKey,
         'siteType': siteTypeKey,
         'consent': consentKey,
-        'workers': workersKey,
         'state': stateKey,
         'district': districtKey,
         'pincode': pincodeKey,
@@ -437,17 +432,6 @@ class EditSite extends HookWidget {
         errors['consent'] = 'Collection consent is required';
       }
 
-      // if (noofworkersController.text.isEmpty) {
-      //   errors['workers'] = 'Number of workers is required';
-      // }
-
-      // Optional, but if filled in it must be a whole number - otherwise the
-      // int.tryParse(...) ?? 0 at submit silently saves it as 0.
-      final workersText = noofworkersController.text.trim();
-      if (workersText.isNotEmpty && int.tryParse(workersText) == null) {
-        errors['workers'] = 'Enter a valid number';
-      }
-
       if (addressController.text.isEmpty) {
         errors['address'] = 'Address is required';
       }
@@ -571,7 +555,6 @@ class EditSite extends HookWidget {
                     : SiteType.corporate
             ..siteOwnerName = contactnameController.text
             ..siteOwnerNumber = numberController.text
-            ..workerNumber = int.tryParse(noofworkersController.text) ?? 0
             ..address = addressController.text
             ..pinCode = int.tryParse(pincodeController.text) ?? 0
             ..comment = commentController.text
@@ -1014,35 +997,6 @@ class EditSite extends HookWidget {
                                 if (validationErrors.value['consent'] != null)
                                   _buildErrorText(
                                       validationErrors.value['consent']!),
-                                SizedBox(height: Spacing.space(4)),
-                                KeyedSubtree(
-                                  key: workersKey,
-                                  child: AppTextField(
-                                    label: 'No. of Workers',
-                                    placeholder: 'Enter Number',
-                                    keyboardType: TextInputType.number,
-                                    // Digits only; 9 keeps it inside the
-                                    // backend's integer column.
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                      LengthLimitingTextInputFormatter(9),
-                                    ],
-                                    controller: noofworkersController,
-                                    // validator: ValidationHelper.validateWorkers,
-                                    onChanged: (value) {
-                                      if (value.isNotEmpty) {
-                                        final newErrors =
-                                            Map<String, String>.from(
-                                                validationErrors.value);
-                                        newErrors.remove('workers');
-                                        validationErrors.value = newErrors;
-                                      }
-                                    },
-                                  ),
-                                ),
-                                if (validationErrors.value['workers'] != null)
-                                  _buildErrorText(
-                                      validationErrors.value['workers']!),
                               ],
                             ),
                           ),

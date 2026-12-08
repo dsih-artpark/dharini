@@ -85,7 +85,6 @@ class EditCollectionPlan extends HookWidget {
     final addressKey = useMemoized(() => GlobalKey());
     final farmTypeKey = useMemoized(() => GlobalKey());
     final siteTypeKey = useMemoized(() => GlobalKey());
-    final workersKey = useMemoized(() => GlobalKey());
     final stateKey = useMemoized(() => GlobalKey());
     final districtKey = useMemoized(() => GlobalKey());
     final pincodeKey = useMemoized(() => GlobalKey());
@@ -98,7 +97,6 @@ class EditCollectionPlan extends HookWidget {
 
     // Controllers
     final sitenameController = useTextEditingController();
-    final noofworkersController = useTextEditingController();
     final addressController = useTextEditingController();
     final pincodeController = useTextEditingController();
     final contactnameController = useTextEditingController();
@@ -119,7 +117,6 @@ class EditCollectionPlan extends HookWidget {
 
         // Populate text controllers
         sitenameController.text = site.name;
-        noofworkersController.text = site.workerNumber?.toString() ?? '';
         addressController.text = site.address ?? '';
         pincodeController.text = site.pinCode?.toString() ?? '';
         contactnameController.text = site.siteOwnerName ?? '';
@@ -215,7 +212,6 @@ class EditCollectionPlan extends HookWidget {
         'address': addressKey,
         'farmType': farmTypeKey,
         'siteType': siteTypeKey,
-        'workers': workersKey,
         'state': stateKey,
         'district': districtKey,
         'pincode': pincodeKey,
@@ -422,10 +418,6 @@ class EditCollectionPlan extends HookWidget {
         errors['siteType'] = 'Site type is required';
       }
 
-      // if (noofworkersController.text.isEmpty) {
-      //   errors['workers'] = 'Number of workers is required';
-      // }
-
       if (addressController.text.isEmpty) {
         errors['address'] = 'Address is required';
       }
@@ -560,7 +552,6 @@ class EditCollectionPlan extends HookWidget {
                     : SiteType.corporate
             ..siteOwnerName = contactnameController.text
             ..siteOwnerNumber = numberController.text
-            ..workerNumber = int.tryParse(noofworkersController.text) ?? 0
             ..address = addressController.text
             ..pinCode = int.tryParse(pincodeController.text) ?? 0
             ..comment = commentController.text

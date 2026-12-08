@@ -143,6 +143,44 @@ void main() {
     expect(visitIdMap.get('local-visit-1'), 'server-visit-1');
     expect(queue.isEmpty, isTrue);
   });
+
+  test('a site whose name is taken is reported, and discarding it leaves nothing',
+      () async {
+    await queueSiteAndVisit();
+    for (final box in ['sites', 'siteDto']) {
+      await Hive.box(box).put('local-site-1', {'name': 'Hebbal Farm'});
+      await Hive.box(box).put('local-site-2', {'name': 'Other Farm'});
+    }
+    await visits.put('local-visit-1', {'id': 'local-visit-1'});
+    final server = _FakeServer(overdue: const [], overdueUp: true)
+      ..siteStatus = 409;
+
+    final result = await syncChangesToServerQueue(clientFor(server), 'PNIAW2');
+
+    expect(result.duplicateSiteIds, {'local-site-1'});
+    expect(server.visitsPosted, isEmpty);
+
+    // Another site still waiting to sync must survive the discard.
+    await queue.add({'type': 'site', 'id': 'local-site-2'});
+    await discardLocalSite('local-site-1', 'local-visit-1');
+
+    expect(queue.values.map((e) => e['id']), ['local-site-2']);
+    expect(Hive.box('sites').keys, ['local-site-2']);
+    expect(Hive.box('siteDto').keys, ['local-site-2']);
+    expect(visits.isEmpty, isTrue);
+  });
+
+  test('a site that failed for another reason stays queued to retry', () async {
+    await queueSiteAndVisit();
+    final server = _FakeServer(overdue: const [], overdueUp: true)
+      ..siteStatus = 500;
+
+    final result = await syncChangesToServerQueue(clientFor(server), 'PNIAW2');
+
+    expect(result.hasErrors, isTrue);
+    expect(result.duplicateSiteIds, isEmpty);
+    expect(queue.values.map((e) => e['id']), ['local-site-1', 'local-visit-1']);
+  });
 }
 
 /// Answers the site, visit and overdue requests the sync makes, and records
@@ -154,6 +192,9 @@ class _FakeServer implements HttpClientAdapter {
 
   /// When false the overdue lookup fails with a 500, as a dropped connection would.
   bool overdueUp;
+
+  /// The status a site create is answered with; anything but 201 refuses it.
+  int siteStatus = 201;
   final sitesPosted = <RequestOptions>[];
   final visitsPosted = <RequestOptions>[];
 
@@ -166,6 +207,9 @@ class _FakeServer implements HttpClientAdapter {
     final isPost = options.method == 'POST';
     if (isPost && options.path.endsWith('/sites')) {
       sitesPosted.add(options);
+      if (siteStatus != 201) {
+        return _json(siteStatus, {'success': false, 'message': 'refused'});
+      }
       return _json(201, {
         'success': true,
         'message': 'ok',

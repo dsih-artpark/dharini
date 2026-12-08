@@ -1,6 +1,10 @@
 import { Minus, Plus } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
+import {
+  CENSUS_NO_DATA_COLOR,
+  type CensusBin,
+} from "../census/livestockCensus";
 import { CHANCE_BINS, GRID_BINS } from "../compare/forecastGrid";
 import { RISK_STATUS, type RiskStatus } from "../risk/useRiskPrediction";
 import { SITE_COLORS } from "../tabs/CompareTab";
@@ -27,6 +31,8 @@ interface MapLegendProps {
   } | null;
   /** Risk Map: the results drawn (a place's, or a region's cells'). */
   riskStatuses?: RiskStatus[];
+  /** Livestock census layer: what it is shaded by and its colour bins. */
+  livestockCensus?: { title: string; bins: CensusBin[] } | null;
 }
 
 function Dot({ color }: { color: string }) {
@@ -72,6 +78,7 @@ export function MapLegend(props: MapLegendProps) {
     hasSearchPin,
     forecastGrid = null,
     riskStatuses = [],
+    livestockCensus = null,
   } = props;
   const [open, setOpen] = useState(true);
 
@@ -111,6 +118,28 @@ export function MapLegend(props: MapLegendProps) {
         Cattle market
       </Row>,
     );
+  if (livestockCensus && livestockCensus.bins.length > 0) {
+    // Highest first, like the map's darkest districts reading first
+    const swatch = (color: string, opacity = 1) => (
+      <span
+        aria-hidden="true"
+        className="h-3 w-4 flex-shrink-0 rounded-sm"
+        style={{ background: color, opacity }}
+      />
+    );
+    layerRows.push(
+      <div key="census" className="flex flex-col gap-1">
+        <span className="font-semibold">{livestockCensus.title}</span>
+        {[...livestockCensus.bins].reverse().map((bin) => (
+          // At the map's fill opacity, so the swatch matches the districts
+          <Row key={bin.label} icon={swatch(bin.color, 0.75)}>
+            <span className="tabular-nums">{bin.label}</span>
+          </Row>
+        ))}
+        <Row icon={swatch(CENSUS_NO_DATA_COLOR, 0.35)}>No data</Row>
+      </div>,
+    );
+  }
 
   const rows: React.ReactNode[] = [];
   if (mode === "risk") {

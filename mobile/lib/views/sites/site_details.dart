@@ -210,7 +210,7 @@ class SiteDetails extends HookWidget {
                   ),
                   const SizedBox(height: 48),
 
-                  // Info Cards Row (Site Ownership and Total Workers)
+                  // Info Card (Site Ownership)
                   Container(
                     margin: const EdgeInsets.symmetric(horizontal: 16),
                     decoration: BoxDecoration(
@@ -224,36 +224,13 @@ class SiteDetails extends HookWidget {
                         ),
                       ],
                     ),
-                    child: IntrinsicHeight(
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildInfoCardSection(
-                              context,
-                              icon: Icons.business,
-                              iconBgColor: AppColors.background,
-                              iconColor: AppColors.textStrong,
-                              label: 'Site Ownership',
-                              value: site.siteType?.name ?? '',
-                            ),
-                          ),
-                          VerticalDivider(
-                            width: 1,
-                            thickness: 1,
-                            color: Colors.grey[200],
-                          ),
-                          Expanded(
-                            child: _buildInfoCardSection(
-                              context,
-                              icon: Icons.people,
-                              iconBgColor: AppColors.background,
-                              iconColor: AppColors.textStrong,
-                              label: 'Total Workers',
-                              value: site.workerNumber?.toString() ?? '0',
-                            ),
-                          ),
-                        ],
-                      ),
+                    child: _buildInfoCardSection(
+                      context,
+                      icon: Icons.business,
+                      iconBgColor: AppColors.background,
+                      iconColor: AppColors.textStrong,
+                      label: 'Site Ownership',
+                      value: site.siteType?.name ?? '',
                     ),
                   ),
 

@@ -14,7 +14,6 @@ export type Site = {
   diseaseIds?: string[];
   siteOwnerName?: string;
   siteOwnerNumber?: number;
-  workerNumber?: number;
   address?: string;
   pinCode?: number;
   latitude?: number;

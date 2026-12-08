@@ -1,0 +1,5 @@
+state.lgd_code,year,state.name,district.lgd_code,district.name,locality,sex,species,count
+29,2019,KARNATAKA,525,BENGALURU URBAN,rural,male,cattle,1200
+29,2019,KARNATAKA,525,BENGALURU URBAN,rural,female,cattle,5400
+29,2019,KARNATAKA,525,BENGALURU URBAN,urban,female,cattle,900
+29,2019,KARNATAKA,525,BENGALURU URBAN,rural,female,goat,3100
