@@ -9,6 +9,7 @@ import { LabTest } from '../../entities/lab-test.entity';
 import { Project } from '../../entities/project.entity';
 import { PipelineWebhookDelivery } from '../../entities/pipeline-webhook-delivery.entity';
 import { PipelineVariant } from '../../entities/pipeline-variant.entity';
+import { Region } from '../../entities/region.entity';
 
 import { SequencingJobsService } from './sequencing-jobs.service';
 import { LabSamplesSearchService } from './lab-samples-search.service';
@@ -20,6 +21,8 @@ import { PipelineReconciliationService } from './pipeline/pipeline-reconciliatio
 import { RunResultService } from './pipeline/run-result.service';
 import { PipelineWebhookService } from './pipeline/webhook/pipeline-webhook.service';
 import { PipelineWebhookController } from './pipeline/webhook/pipeline-webhook.controller';
+import { PopulationAnalysisService } from './population-analysis/population-analysis.service';
+import { PopulationAnalysisController } from './population-analysis/population-analysis.controller';
 
 @Module({
   imports: [
@@ -31,10 +34,15 @@ import { PipelineWebhookController } from './pipeline/webhook/pipeline-webhook.c
       Project,
       PipelineWebhookDelivery,
       PipelineVariant,
+      Region,
     ]),
     HttpModule,
   ],
-  controllers: [SequencingController, PipelineWebhookController],
+  controllers: [
+    SequencingController,
+    PipelineWebhookController,
+    PopulationAnalysisController,
+  ],
   providers: [
     SequencingJobsService,
     LabSamplesSearchService,
@@ -44,6 +52,7 @@ import { PipelineWebhookController } from './pipeline/webhook/pipeline-webhook.c
     PipelineReconciliationService,
     RunResultService,
     PipelineWebhookService,
+    PopulationAnalysisService,
   ],
   exports: [SequencingJobsService, NcbiService, SequencingUploadsService],
 })

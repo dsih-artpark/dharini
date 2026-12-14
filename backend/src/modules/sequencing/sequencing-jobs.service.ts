@@ -573,8 +573,11 @@ export class SequencingJobsService {
    * Throws unless `ctx` may see this submission. Deliberately a 404 rather
    * than a 403: telling an unauthorised caller that a run exists is itself a
    * disclosure, and lets them enumerate ids.
+   *
+   * Public so PopulationAnalysisService applies the same rule to the runs
+   * it compares, rather than keeping a second copy of it.
    */
-  private isAccessible(
+  isAccessible(
     ctx: SequencingAccessContext,
     submission: SequencingSubmission | null | undefined,
   ): boolean {
