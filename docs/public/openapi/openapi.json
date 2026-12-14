@@ -7803,6 +7803,63 @@
         ]
       }
     },
+    "/sequencing/population-analysis/runs": {
+      "get": {
+        "operationId": "PopulationAnalysisController_listRuns",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "PopulationAnalysis"
+        ]
+      }
+    },
+    "/sequencing/population-analysis/run": {
+      "post": {
+        "operationId": "PopulationAnalysisController_run",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunPopulationAnalysisDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "PopulationAnalysis"
+        ]
+      }
+    },
     "/purge/sample/{sampleId}": {
       "delete": {
         "operationId": "PurgeController_deleteSample",
@@ -16896,6 +16953,26 @@
         "required": [
           "sourceType",
           "pipelineId"
+        ]
+      },
+      "RunPopulationAnalysisDto": {
+        "type": "object",
+        "properties": {
+          "jobIds": {
+            "minItems": 2,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "workspaceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobIds"
         ]
       },
       "CreateWorkspaceDto": {
