@@ -15,6 +15,10 @@ import type {
   SubmitSequencingJobPayload,
   SubmitSequencingJobResponse,
 } from "./sequencing-processing-types";
+import type {
+  PopulationAnalysisResult,
+  PopulationRun,
+} from "@/src/components/sequencing/population-analysis/types";
 
 export const getSequencingLabSamplesApi = async (
   projectId: string,
@@ -258,5 +262,45 @@ export const getNcbiPreviewApi = async (
       throw new Error(error.response.data.message);
     }
     throw new Error("Failed to fetch NCBI preview.");
+  }
+};
+
+// Population analysis: the finished runs that can be compared (one per
+// sample, newest first), each with its place, collection date and, when it
+// can't be picked, the reason.
+export const getPopulationRunsApi = async (filters?: {
+  workspaceId?: string;
+}): Promise<ApiResponse<PopulationRun[]>> => {
+  try {
+    const response = await apiClient.get(
+      "/sequencing/population-analysis/runs",
+      { params: filters || {} },
+    );
+    return response.data;
+  } catch (error: unknown) {
+    if (error instanceof AxiosError && error.response?.data?.message) {
+      throw new Error(error.response.data.message);
+    }
+    throw new Error("Failed to load VCFs for population analysis.");
+  }
+};
+
+// Compares the selected runs. POST only because the id list can be long;
+// nothing is saved.
+export const runPopulationAnalysisApi = async (payload: {
+  jobIds: string[];
+  workspaceId?: string;
+}): Promise<ApiResponse<PopulationAnalysisResult>> => {
+  try {
+    const response = await apiClient.post(
+      "/sequencing/population-analysis/run",
+      payload,
+    );
+    return response.data;
+  } catch (error: unknown) {
+    if (error instanceof AxiosError && error.response?.data?.message) {
+      throw new Error(error.response.data.message);
+    }
+    throw new Error("Failed to run the population analysis.");
   }
 };
