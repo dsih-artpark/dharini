@@ -144,8 +144,8 @@ export default function SampleTypeComparison() {
           // Was never sent, so "All Projects" covered every workspace.
           workspaceId,
           projectId: isSuperAdmin && projectId ? projectId : undefined,
-          sampleType1Id: type1Id,
-          sampleType2Id: type2Id,
+          sampleType1Name: type1Id,
+          sampleType2Name: type2Id,
           siteId: siteId.length ? siteId : undefined,
           stateId: stateId.length ? stateId : undefined,
           startDate: hasRange ? toStartOfDayISO(startDate) : undefined,

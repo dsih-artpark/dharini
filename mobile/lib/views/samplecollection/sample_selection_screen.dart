@@ -400,9 +400,24 @@ class SampleSelectionScreen extends HookWidget {
               else if (sampleTypes.error != null)
                 Center(
                   child: Text(
-                    'Failed to load sample types',
+                    "Couldn't load this project's sample types. Connect to "
+                    'the internet once to download them.',
+                    textAlign: TextAlign.center,
                     style: AppTypography.textTheme.bodyB2Regular.copyWith(
                       color: AppColors.errorLight,
+                    ),
+                  ),
+                )
+              // Each project sets up its own sample types; a new project
+              // starts with none.
+              else if (sampleTypes.data != null && sampleTypes.data!.isEmpty)
+                Center(
+                  child: Text(
+                    'No sample types set up for this project. Ask your '
+                    'project admin.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.textTheme.bodyB2Regular.copyWith(
+                      color: AppColors.textWeak,
                     ),
                   ),
                 )

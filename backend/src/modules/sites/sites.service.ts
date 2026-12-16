@@ -6,6 +6,10 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import {
+  sampleTypeNameKeySql,
+  toSampleTypeNameKeys,
+} from 'src/modules/sample-type/resolve-project-sample-type';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { DateTime } from 'luxon';
@@ -1305,6 +1309,7 @@ export class SitesService {
     surveillanceType,
     siteId,
     sampleTypeId,
+    sampleTypeName,
     testResult,
     variant,
     projectId,
@@ -1313,7 +1318,7 @@ export class SitesService {
     year,
     month,
     user,
-  }) {
+  }: Record<string, any>) {
     // Resolved outside the try block: the catch below rethrows everything as
     // a plain Error (500), which would swallow the 400 for bad input.
     const periodWindow = this.resolveExplorePeriodWindow(period, year, month);
@@ -1357,6 +1362,10 @@ export class SitesService {
           : (sampleTypeId as string).split(',').map((s) => s.trim())
         ).filter(Boolean)
         : [];
+
+      // Sample types belong to projects, so across projects they are matched
+      // by name, ignoring case and surrounding spaces.
+      const sampleTypeNames = toSampleTypeNameKeys(sampleTypeName);
 
       // Normalise testResult param
       const testResults: string[] = testResult
@@ -1584,10 +1593,19 @@ export class SitesService {
 
       // Apply Sample Type Filter (labTest → sample → sampleType; `sample` is
       // already joined above)
+      if (sampleTypeIds.length > 0 || sampleTypeNames.length > 0) {
+        query.leftJoin('sample.sampleType', 'sampleType');
+      }
       if (sampleTypeIds.length > 0) {
-        query
-          .leftJoin('sample.sampleType', 'sampleType')
-          .andWhere('sampleType.id IN (:...sampleTypeIds)', { sampleTypeIds });
+        query.andWhere('sampleType.id IN (:...sampleTypeIds)', {
+          sampleTypeIds,
+        });
+      }
+      if (sampleTypeNames.length > 0) {
+        query.andWhere(
+          `${sampleTypeNameKeySql('sampleType.name')} IN (:...sampleTypeNames)`,
+          { sampleTypeNames },
+        );
       }
 
       // Test Result filter is applied per site (HAVING below), not per row:

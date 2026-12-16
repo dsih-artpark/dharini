@@ -70,6 +70,12 @@ export default function ProjectDetailActions() {
             </svg>
             Manage Access
           </Link>
+          <Link
+            href={`/projects/${id}/sample-types`}
+            className="inline-flex items-center justify-center gap-2 rounded-lg border border-primary-500 px-4 py-2.5 text-sm font-medium text-primary-500 transition-colors hover:bg-primary-50"
+          >
+            Sample Types
+          </Link>
           {allowUploadData && (
             <Link
               href={`/upload?projectId=${id}`}

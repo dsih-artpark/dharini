@@ -254,6 +254,8 @@ export class SampleType extends PickType(SampleTypeEntity, [
   'name',
   'emojiIcon',
   'diseaseShortNames',
+  'abbreviation',
+  'projectId',
   'status',
   'createdAt',
   'updatedAt',

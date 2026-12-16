@@ -273,7 +273,7 @@ With the bundled Postgres, the backend starts after the database reports healthy
 When `NODE_ENV` is anything other than `development`, the backend does the following, in this order:
 
 1. **Runs pending database migrations.** If a migration fails, the process exits. You do not run migrations by hand.
-2. **Runs the seeder.** It loads the country, state and district `regions` if that table is empty, creates or reconciles the pre-defined roles and permissions, diseases, surveillance types and sample types, and creates the first super-admin account if `SUPER_ADMIN_EMAIL` is set (see Step 9). It is safe to run on every start.
+2. **Runs the seeder.** It loads the country, state and district `regions` if that table is empty, creates or reconciles the pre-defined roles and permissions, diseases and surveillance types, and creates the first super-admin account if `SUPER_ADMIN_EMAIL` is set (see Step 9). It is safe to run on every start.
 3. **Starts listening** on `PORT` (default 4000).
 4. **Loads GeoLens map layers in the background.** The layers are about 525,000 rows (wetlands and water bodies) loaded from about 77 MB of compressed files built into the image. No poultry farm or livestock market list is included: put your own files in the `geolens-data` folder, as `DATA_SOURCES.md` in the repository explains. This runs once into empty tables. The API works while it runs; the GeoLens map layers stay empty until it finishes. Failures are logged and do not stop the server.
 

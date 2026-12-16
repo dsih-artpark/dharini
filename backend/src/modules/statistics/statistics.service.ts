@@ -39,6 +39,17 @@ import {
   buildTypeProjectMatrix,
   buildTypeDiseaseComparison,
 } from './sample-type-comparison.helpers';
+import {
+  sampleTypeNameKeySql,
+  toSampleTypeNameKeys,
+} from '../sample-type/resolve-project-sample-type';
+
+// Each project has its own sample types, so statistics across projects group
+// and filter them by name, ignoring case and surrounding spaces. The key is
+// returned where the sample type id used to be (sampleTypeId / id), and one
+// spelling of the name as its label.
+const SAMPLE_TYPE_KEY = sampleTypeNameKeySql('sampletype.name');
+const SAMPLE_TYPE_LABEL = 'MIN(TRIM(sampletype.name))';
 @Injectable()
 export class StatisticsService {
   constructor(
@@ -700,6 +711,15 @@ export class StatisticsService {
       }
     }
 
+    // Sample types belong to projects, so across projects they are matched by
+    // name (ignoring case and surrounding spaces).
+    const sampleTypeNames = toSampleTypeNameKeys(query?.sampleTypeName);
+    if (sampleTypeNames.length > 0) {
+      qb.andWhere(`${SAMPLE_TYPE_KEY} IN (:...sampleTypeNames)`, {
+        sampleTypeNames,
+      });
+    }
+
     if (options.relationFiltersAsExists) {
       // Both predicates go in ONE EXISTS: with the `labtest` join they had to
       // hold on the same joined lab-test row, i.e. the same lab test.
@@ -1033,14 +1053,19 @@ export class StatisticsService {
       tenant,
     )
       .select(`DATE_TRUNC('month', sample."collectedAt")`, 'period')
-      .addSelect('sampletype.name', 'sampleTypeName')
+      // The chart draws one line per label, so a type needs the same label in
+      // every month even when projects spell its name differently.
+      .addSelect(
+        `MIN(${SAMPLE_TYPE_LABEL}) OVER (PARTITION BY ${SAMPLE_TYPE_KEY})`,
+        'sampleTypeName',
+      )
       .addSelect('COUNT(DISTINCT sample.id)', 'totalSamples')
       .setParameters({
         positive: TestResultType.POSITIVE,
         negative: TestResultType.NEGATIVE,
       })
       .groupBy('period')
-      .addGroupBy('sampletype.name')
+      .addGroupBy(SAMPLE_TYPE_KEY)
       .orderBy('period', 'ASC');
 
     if (query.diseaseId) {
@@ -1205,7 +1230,7 @@ export class StatisticsService {
     const summaryRaw = await scoped(query)
       .select('COUNT(DISTINCT sample.id)', 'totalSamples')
       .addSelect('COUNT(DISTINCT project.id)', 'totalProjects')
-      .addSelect('COUNT(DISTINCT sampletype.id)', 'sampleTypeCount')
+      .addSelect(`COUNT(DISTINCT ${SAMPLE_TYPE_KEY})`, 'sampleTypeCount')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
         'positiveSamples',
@@ -1231,8 +1256,8 @@ export class StatisticsService {
     // 3. Matrix: project x sample type
     const matrixRaw = await scoped(query)
       .select('project.id', 'projectId')
-      .addSelect('sampletype.id', 'sampleTypeId')
-      .addSelect('sampletype.name', 'sampleTypeName')
+      .addSelect(SAMPLE_TYPE_KEY, 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_LABEL, 'sampleTypeName')
       .addSelect('COUNT(DISTINCT sample.id)', 'totalSamples')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
@@ -1241,8 +1266,7 @@ export class StatisticsService {
       .setParameter('positive', TestResultType.POSITIVE)
       .andWhere('sampletype.id IS NOT NULL')
       .groupBy('project.id')
-      .addGroupBy('sampletype.id')
-      .addGroupBy('sampletype.name')
+      .addGroupBy(SAMPLE_TYPE_KEY)
       .getRawMany();
 
     // 4. Per-project monthly trend
@@ -1314,8 +1338,8 @@ export class StatisticsService {
     //    `scoped` when a disease filter is applied). Powers the donut when a
     //    disease is selected.
     const sampleTypeDistRaw = await scoped(query)
-      .select('sampletype.id', 'sampleTypeId')
-      .addSelect('sampletype.name', 'sampleTypeName')
+      .select(SAMPLE_TYPE_KEY, 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_LABEL, 'sampleTypeName')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
         'positiveCount',
@@ -1323,8 +1347,7 @@ export class StatisticsService {
       .addSelect('COUNT(DISTINCT sample.id)', 'totalCount')
       .setParameter('positive', TestResultType.POSITIVE)
       .andWhere('sampletype.id IS NOT NULL')
-      .groupBy('sampletype.id')
-      .addGroupBy('sampletype.name')
+      .groupBy(SAMPLE_TYPE_KEY)
       .getRawMany();
 
     // 7. Per-project, per-disease monthly trend (feeds the disease-wise trend chart)
@@ -1475,8 +1498,8 @@ export class StatisticsService {
     // 2. Per-site x sample-type matrix
     const matrixRaw = await scoped()
       .select('site.id', 'siteId')
-      .addSelect('sampletype.id', 'sampleTypeId')
-      .addSelect('sampletype.name', 'sampleTypeName')
+      .addSelect(SAMPLE_TYPE_KEY, 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_LABEL, 'sampleTypeName')
       .addSelect('COUNT(DISTINCT sample.id)', 'totalSamples')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
@@ -1485,8 +1508,7 @@ export class StatisticsService {
       .setParameter('positive', TestResultType.POSITIVE)
       .andWhere('sampletype.id IS NOT NULL')
       .groupBy('site.id')
-      .addGroupBy('sampletype.id')
-      .addGroupBy('sampletype.name')
+      .addGroupBy(SAMPLE_TYPE_KEY)
       .getRawMany();
 
     // 3. Per-site monthly trend (rate + positive count)
@@ -1524,8 +1546,9 @@ export class StatisticsService {
   }
 
   async getSampleTypeComparison(query: any, user: User): Promise<any> {
-    const type1Id = query.sampleType1Id;
-    const type2Id = query.sampleType2Id;
+    // The two compared types are name keys (see SAMPLE_TYPE_KEY).
+    const [type1Id] = toSampleTypeNameKeys(query.sampleType1Name);
+    const [type2Id] = toSampleTypeNameKeys(query.sampleType2Name);
 
     if (!type1Id || !type2Id) {
       return {
@@ -1560,7 +1583,7 @@ export class StatisticsService {
         this.applyProjectFilter(
           this.applyDashboardFilters(
             baseQuery.clone(),
-            { ...query, sampleTypeId: typeIds },
+            { ...query, sampleTypeId: undefined, sampleTypeName: typeIds },
             userData,
             tenant,
           ),
@@ -1572,8 +1595,8 @@ export class StatisticsService {
 
     // 1. Per-type summary
     const summaryRaw = await scoped()
-      .select('sampletype.id', 'sampleTypeId')
-      .addSelect('sampletype.name', 'sampleTypeName')
+      .select(SAMPLE_TYPE_KEY, 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_LABEL, 'sampleTypeName')
       .addSelect('COUNT(DISTINCT sample.id)', 'totalSamples')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
@@ -1581,8 +1604,7 @@ export class StatisticsService {
       )
       .setParameter('positive', TestResultType.POSITIVE)
       .andWhere('sampletype.id IS NOT NULL')
-      .groupBy('sampletype.id')
-      .addGroupBy('sampletype.name')
+      .groupBy(SAMPLE_TYPE_KEY)
       .getRawMany();
 
     const nameById: Record<string, string> = {};
@@ -1603,7 +1625,7 @@ export class StatisticsService {
     // 2. Per-type monthly trend (rate + positive count)
     const trendRaw = await scoped()
       .select(`DATE_TRUNC('month', sample."collectedAt")`, 'period')
-      .addSelect('sampletype.id', 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_KEY, 'sampleTypeId')
       .addSelect('COUNT(DISTINCT sample.id)', 'totalSamples')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
@@ -1613,7 +1635,7 @@ export class StatisticsService {
       .andWhere('sampletype.id IS NOT NULL')
       .andWhere('sample."collectedAt" IS NOT NULL')
       .groupBy('period')
-      .addGroupBy('sampletype.id')
+      .addGroupBy(SAMPLE_TYPE_KEY)
       .orderBy('period', 'ASC')
       .getRawMany();
 
@@ -1621,7 +1643,7 @@ export class StatisticsService {
     const byProjectRaw = await scoped()
       .select('project.id', 'projectId')
       .addSelect('project.name', 'projectName')
-      .addSelect('sampletype.id', 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_KEY, 'sampleTypeId')
       .addSelect('COUNT(DISTINCT sample.id)', 'totalSamples')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive THEN sample.id END)`,
@@ -1632,7 +1654,7 @@ export class StatisticsService {
       .andWhere('sampletype.id IS NOT NULL')
       .groupBy('project.id')
       .addGroupBy('project.name')
-      .addGroupBy('sampletype.id')
+      .addGroupBy(SAMPLE_TYPE_KEY)
       .getRawMany();
 
     // 4. Disease-wise positive counts per type
@@ -1641,7 +1663,7 @@ export class StatisticsService {
       .addSelect('disease.name', 'diseaseName')
       .addSelect('disease."shortName"', 'diseaseShortName')
       .addSelect('disease."index"', 'diseaseIndex')
-      .addSelect('sampletype.id', 'sampleTypeId')
+      .addSelect(SAMPLE_TYPE_KEY, 'sampleTypeId')
       .addSelect(
         `COUNT(DISTINCT CASE WHEN labtest."testResult" = :positive AND labtest."diseaseId" = disease.id THEN sample.id END)`,
         'positiveCount',
@@ -1653,7 +1675,7 @@ export class StatisticsService {
       .addGroupBy('disease.name')
       .addGroupBy('disease."shortName"')
       .addGroupBy('disease."index"')
-      .addGroupBy('sampletype.id')
+      .addGroupBy(SAMPLE_TYPE_KEY)
       .getRawMany();
 
     const sampleTypes = typeIds
@@ -2234,15 +2256,14 @@ export class StatisticsService {
       .createQueryBuilder('sample')
       .leftJoin('sample.project', 'project')
       .leftJoin('sample.sampleType', 'sampletype')
-      .select('sampletype.id', 'id')
-      .addSelect('sampletype.name', 'name');
+      .select(SAMPLE_TYPE_KEY, 'id')
+      .addSelect(SAMPLE_TYPE_LABEL, 'name');
 
     applyProjectScope(qb, tenant, 'project.id');
 
     qb.andWhere('sampletype.id IS NOT NULL');
-    qb.groupBy('sampletype.id');
-    qb.addGroupBy('sampletype.name');
-    qb.orderBy('sampletype.name', 'ASC');
+    qb.groupBy(SAMPLE_TYPE_KEY);
+    qb.orderBy(SAMPLE_TYPE_LABEL, 'ASC');
 
     const rawData = await qb.getRawMany();
 

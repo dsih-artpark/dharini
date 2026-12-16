@@ -1,27 +1,33 @@
 import { ApiProperty } from '@nestjs/swagger';
 import {
   IsArray,
-  IsNumber,
+  IsIn,
+  IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
+  MaxLength,
 } from 'class-validator';
 import { StatusType } from '../../../common/enums/status.enum';
 
+// A sample type in one project's own list.
 export class CreateSampleTypeDto {
   @ApiProperty({
-    description: 'Name',
+    description:
+      'Name, unique within the project (ignoring case and surrounding spaces)',
     example: 'Blood',
   })
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
   name: string;
 
   @ApiProperty({
-    description: 'surveillanceType',
+    description: 'Surveillance type id',
     example: 'Clinical surveillanceTypeId',
   })
   @IsUUID()
-  surveillanceType: any;
+  surveillanceType: string;
 
   @ApiProperty({
     description: 'Dynamic emoji for the sample type',
@@ -42,7 +48,8 @@ export class CreateSampleTypeDto {
   abbreviation?: string;
 
   @ApiProperty({
-    description: 'List of applicable disease short names',
+    description:
+      "Applicable disease short names; must be among the project's diseases",
     example: ['AI', 'FMD'],
     required: false,
     isArray: true,
@@ -54,10 +61,12 @@ export class CreateSampleTypeDto {
   diseaseShortNames?: string[];
 
   @ApiProperty({
-    description: 'Status',
-    enum: StatusType,
+    description:
+      'Turned-off types stay on existing samples but are not offered',
+    enum: [StatusType.ACTIVE, StatusType.INACTIVE],
+    required: false,
   })
-  @IsNumber()
+  @IsIn([StatusType.ACTIVE, StatusType.INACTIVE])
   @IsOptional()
-  status?: StatusType;
+  status?: StatusType.ACTIVE | StatusType.INACTIVE;
 }

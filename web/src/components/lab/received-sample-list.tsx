@@ -26,10 +26,9 @@ import { useHasPermission } from "@/src/hooks/check-permission";
 import BulkProcessModal from "@/src/components/lab/bulk-process-modal";
 import {
   fetchDisease,
-  fetchSampleTypes,
   fetchRegions,
 } from "@/src/app/(dashboard)/project-onboarding/loader";
-import { sampleTypesAtom } from "@/src/store/sampleTypesAtom";
+import { getProjectSampleTypesApi } from "@/src/app/(dashboard)/projects/[id]/sample-types/loader";
 import { SampleType } from "@/src/types/sample";
 import { Region } from "@/src/types/global";
 import { getProjectSitesApi } from "@/src/app/(dashboard)/projects/[id]/sites/loader";
@@ -136,7 +135,9 @@ export default function ReceivedSamplesList() {
     );
   const [showBulkModal, setShowBulkModal] = useState<boolean>(false);
   const [diseases, setDiseases] = useAtom(diseaseAtom);
-  const [sampleTypes, setSampleTypes] = useAtom(sampleTypesAtom);
+  // Sample types belong to one project, so the list follows the project
+  // being viewed. "All projects" has no single list, so it shows no filter.
+  const [sampleTypes, setSampleTypes] = useState<SampleType[]>([]);
   const [selectedProcessableSamples, setSelectedProcessableSamples] = useAtom(
     selectedProcessableSamplesAtom,
   );
@@ -198,15 +199,6 @@ export default function ReceivedSamplesList() {
         })
         .catch((e) => console.error("Error fetching diseases", e));
     }
-    if (!sampleTypes.length) {
-      fetchSampleTypes()
-        .then((response) => {
-          if (response.success) {
-            setSampleTypes(response.data);
-          }
-        })
-        .catch((e) => console.error("Error fetching sample types", e));
-    }
     fetchRegions({ type: "state" })
       .then((response) => {
         if (response.success) {
@@ -215,6 +207,25 @@ export default function ReceivedSamplesList() {
       })
       .catch((e) => console.error("Error fetching states", e));
   }, [user?.project?.id]);
+
+  useEffect(() => {
+    // A sample type id only means something inside its own project.
+    setFilter((prev) =>
+      prev.sampleTypeId ? { ...prev, sampleTypeId: undefined } : prev,
+    );
+    setSampleTypes([]);
+    if (!effectiveProjectId || effectiveProjectId === ALL_PROJECTS_ID) return;
+    let ignore = false;
+    // Turned-off types too: older samples can still have them.
+    getProjectSampleTypesApi(effectiveProjectId, { includeInactive: true })
+      .then((response) => {
+        if (!ignore && response.success) setSampleTypes(response.data ?? []);
+      })
+      .catch((e) => console.error("Error fetching sample types", e));
+    return () => {
+      ignore = true;
+    };
+  }, [effectiveProjectId]);
 
   useEffect(() => {
     if (!effectiveProjectId) return;
@@ -643,22 +654,24 @@ export default function ReceivedSamplesList() {
             />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label className="text-grey-70 text-xs uppercase font-bold tracking-wider">
-              Sample Type
-            </label>
-            <Select
-              name="sampleTypeId"
-              options={sampleTypes.map((sampleType: SampleType) => ({
-                label: sampleType.name,
-                value: sampleType.id,
-              }))}
-              onChange={handleSelect}
-              defaultValue={filter.sampleTypeId || ""}
-              placeholder="All Sample Types"
-              className="w-full"
-            />
-          </div>
+          {!isAll && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-grey-70 text-xs uppercase font-bold tracking-wider">
+                Sample Type
+              </label>
+              <Select
+                name="sampleTypeId"
+                options={sampleTypes.map((sampleType: SampleType) => ({
+                  label: sampleType.name,
+                  value: sampleType.id,
+                }))}
+                onChange={handleSelect}
+                defaultValue={filter.sampleTypeId || ""}
+                placeholder="All Sample Types"
+                className="w-full"
+              />
+            </div>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label className="text-grey-70 text-xs uppercase font-bold tracking-wider">

@@ -94,7 +94,11 @@ function SizeWatcher() {
   return null;
 }
 
-/** Flies to the given points whenever they change. */
+/**
+ * Flies to the given points whenever they change. While the screen is hidden
+ * the map is 0x0, and Leaflet's flight maths then throws "Invalid LatLng
+ * object: (NaN, NaN)", so the move waits until the map has a size again.
+ */
 function Camera({ points }: { points: LatLng[] | null }) {
   const map = useMap();
   const key = points ? JSON.stringify(points) : "";
@@ -102,7 +106,17 @@ function Camera({ points }: { points: LatLng[] | null }) {
     const target = points?.length
       ? L.latLngBounds(points)
       : L.latLngBounds(INDIA_BOUNDS);
-    map.flyToBounds(target, { padding: [48, 48], maxZoom: 8, duration: 0.9 });
+    const fly = () => {
+      const size = map.getSize();
+      if (!size.x || !size.y) return;
+      map.off("resize", fly);
+      map.flyToBounds(target, { padding: [48, 48], maxZoom: 8, duration: 0.9 });
+    };
+    map.on("resize", fly);
+    fly();
+    return () => {
+      map.off("resize", fly);
+    };
     // `key` stands for `points`, which is a new array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, key]);

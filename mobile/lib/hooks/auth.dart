@@ -1155,15 +1155,24 @@ Future<VisitResponseData?> getVisitById(
 /// Max time to wait for the sample-type fetch before giving up.
 const _kSampleTypeFetchTimeout = Duration(seconds: 30);
 
-/// Cache-first (stale-while-revalidate): a non-empty cached list is returned
+/// The current project's own sample types. Each project keeps its own list,
+/// so it is fetched from `/projects/{projectId}/sample-types` and cached per
+/// project.
+///
+/// Cache-first (stale-while-revalidate): a cached list is returned
 /// immediately and the network is refreshed in the background. A successful
 /// refresh updates Hive and, when [queryClient] is given, the active
-/// sample-type query. Empty responses never overwrite the cache.
+/// sample-type query. An empty list is a real answer here (a new project, or
+/// every type turned off), so it replaces the cache too.
+///
+/// Calls Dio directly because the generated client predates the project
+/// route.
 Future<List<SampleTypeResponseData>> getSampleType(
   EsClient client, {
+  required String projectId,
   QueryClient? queryClient,
 }) async {
-  const cacheKey = 'sample_type';
+  final cacheKey = 'sample_type_$projectId';
 
   // 1. Try to load from cache
   List<SampleTypeResponseData>? cached;
@@ -1182,15 +1191,15 @@ Future<List<SampleTypeResponseData>> getSampleType(
 
   // 2. Define network fetch
   Future<List<SampleTypeResponseData>> fetchFromNetwork() async {
-    final response = await client
-        .getSampleTypeApi()
-        .sampleTypeControllerFindAll()
+    final response = await client.dio
+        .get<Map<String, dynamic>>('/projects/$projectId/sample-types')
         .timeout(_kSampleTypeFetchTimeout);
-    final data = response.data?.data.toList() ?? [];
-    if (data.isEmpty) {
-      print('[getSampleType] Empty response, keeping existing cache');
-      return data;
-    }
+    final items = (response.data?['data'] as List?) ?? const [];
+    final data = items
+        .map((e) => standardSerializers.deserializeWith(
+            SampleTypeResponseData.serializer, e))
+        .whereType<SampleTypeResponseData>()
+        .toList();
     final serialized = data
         .map((e) => standardSerializers.serializeWith(
             SampleTypeResponseData.serializer, e))
@@ -1200,15 +1209,13 @@ Future<List<SampleTypeResponseData>> getSampleType(
   }
 
   // 3. Return cached if available, and fetch in background
-  if (cached != null && cached.isNotEmpty) {
+  if (cached != null) {
     final fallback = cached;
     unawaited(fetchFromNetwork().then((fresh) {
-      if (fresh.isNotEmpty) {
-        queryClient?.setQueryData<List<SampleTypeResponseData>>(
-          QueryKeys.sampleType(),
-          (_) => fresh,
-        );
-      }
+      queryClient?.setQueryData<List<SampleTypeResponseData>>(
+        QueryKeys.sampleType(projectId),
+        (_) => fresh,
+      );
       return fresh;
     }).catchError((e) {
       print('[getSampleType] Background fetch failed: $e');
@@ -1439,9 +1446,11 @@ UseQueryResult<VisitResponseData?, dynamic> useGetVisitDetails(String visitId) {
 UseQueryResult<List<SampleTypeResponseData>, dynamic> useSampleType() {
   final api = useEsApiClient();
   final queryClient = useQueryClient();
+  final projectId = useCurrentProjectId();
   return useQuery(
-    QueryKeys.sampleType(),
-    () => getSampleType(api, queryClient: queryClient),
+    QueryKeys.sampleType(projectId),
+    () => getSampleType(api, projectId: projectId!, queryClient: queryClient),
+    enabled: projectId != null && projectId.isNotEmpty,
   );
 }
 
@@ -1490,7 +1499,7 @@ abstract class QueryKeys {
 
   static updateVisit(String? siteId) => ['site', siteId, 'updateVisit'];
 
-  static sampleType() => ['sampleType'];
+  static sampleType(String? projectId) => ['sampleType', projectId];
 
   static String _formatDateWithTime(DateTime? date, bool isEndDate) {
     if (date == null) return '';

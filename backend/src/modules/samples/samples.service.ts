@@ -24,6 +24,7 @@ import { Media } from 'src/entities/media.entity';
 import { Project } from 'src/entities/project.entity';
 import { SampleAudit } from 'src/entities/sample-audit.entity';
 import { SampleType } from 'src/entities/sample-type.entity';
+import { resolveProjectSampleType } from 'src/modules/sample-type/resolve-project-sample-type';
 import { Species } from 'src/entities/species.entity';
 import { Sample } from 'src/entities/sample.entity';
 import {
@@ -73,8 +74,6 @@ export class SamplesService {
     private readonly siteRepository: Repository<Site>,
     @InjectRepository(Visit)
     private readonly visitRepository: Repository<Visit>,
-    @InjectRepository(SampleType)
-    private readonly sampleTypeRepository: Repository<SampleType>,
     @InjectRepository(Media)
     private readonly mediaRepository: Repository<Media>,
     @InjectRepository(Disease)
@@ -130,14 +129,11 @@ export class SamplesService {
         createSampleDto.photos = filesArr;
       }
 
-      const sampleTypeQuery = isUUID(sampleType)
-        ? { id: sampleType }
-        : { name: ILike(`%${sampleType}%`) };
-      const sampleTypeData = sampleType
-        ? await this.sampleTypeRepository.findOne({ where: sampleTypeQuery })
-        : null;
-      if (sampleType && !sampleTypeData)
-        throw new BadRequestException('Sample type not found');
+      const sampleTypeData = await resolveProjectSampleType(
+        this.entityManager,
+        createSampleDto.project,
+        sampleType,
+      );
 
       const speciesData = createSampleDto.species
         ? await this.entityManager.findOne(Species, {
@@ -711,22 +707,17 @@ export class SamplesService {
       if (collectedBy && !collector)
         throw new BadRequestException('Collector not found');
 
-      // Pre-fetch all unique sample types needed
-      const uniqueSampleTypeIds = [
-        ...new Set(
-          createMultipleSampleDto.samples
-            .map((s) => s.sampleType)
-            .filter(Boolean),
-        ),
-      ];
-      const sampleTypeCache: Map<string, any> = new Map();
-      if (uniqueSampleTypeIds.length > 0) {
-        const sampleTypes = await manager.find(SampleType, {
-          where: { id: In(uniqueSampleTypeIds) },
-        });
-        for (const st of sampleTypes) {
-          sampleTypeCache.set(st.id, st);
-        }
+      // Resolve each distinct sample type once, against this project's list.
+      const sampleTypeCache: Map<string, SampleType> = new Map();
+      for (const input of new Set(
+        createMultipleSampleDto.samples
+          .map((s) => s.sampleType)
+          .filter(Boolean),
+      )) {
+        sampleTypeCache.set(
+          input,
+          await resolveProjectSampleType(manager, projectId, input),
+        );
       }
 
       // Pre-fetch all unique species needed
@@ -772,8 +763,6 @@ export class SamplesService {
         const sampleTypeData = sampleType
           ? sampleTypeCache.get(sampleType) || null
           : null;
-        if (sampleType && !sampleTypeData)
-          throw new BadRequestException('Sample type not found');
 
         const speciesData = createSampleDto.species
           ? speciesCache.get(createSampleDto.species) || null
@@ -996,11 +985,11 @@ export class SamplesService {
     if (collectedBy && !collector)
       throw new BadRequestException('Collector not found');
 
-    const sampleTypeData = sampleType
-      ? await manager.findOne(SampleType, { where: { id: sampleType } })
-      : null;
-    if (sampleType && !sampleTypeData)
-      throw new BadRequestException('Sample type not found');
+    const sampleTypeData = await resolveProjectSampleType(
+      manager,
+      createSampleDto.project,
+      sampleType,
+    );
 
     const speciesData = createSampleDto.species
       ? await manager.findOne(Species, {

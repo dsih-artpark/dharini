@@ -6,6 +6,7 @@ import {
   SiteComparisonData,
   SampleTypeComparisonData,
 } from "@/src/types/statistics";
+import { withSampleTypeName } from "@/src/utils/sample-type-params";
 
 export const getProjectComparisonApi = async (params: {
   workspaceId?: string;
@@ -19,7 +20,7 @@ export const getProjectComparisonApi = async (params: {
 }): Promise<ApiResponse<ProjectComparisonData>> => {
   try {
     const response = await apiClient.get(`/statistics/project-comparison`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {
@@ -40,7 +41,7 @@ export const getSiteComparisonApi = async (params: {
 }): Promise<ApiResponse<SiteComparisonData>> => {
   try {
     const response = await apiClient.get(`/statistics/site-comparison`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {
@@ -54,8 +55,9 @@ export const getSiteComparisonApi = async (params: {
 export const getSampleTypeComparisonApi = async (params: {
   workspaceId?: string;
   projectId?: string;
-  sampleType1Id: string;
-  sampleType2Id: string;
+  // Name keys from /statistics/project-sample-types, not sample type ids.
+  sampleType1Name: string;
+  sampleType2Name: string;
   siteId?: string | string[];
   stateId?: string | string[];
   startDate?: string;

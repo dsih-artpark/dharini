@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, In, Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { plainToInstance } from 'class-transformer';
 import { getMetadataStorage, validate } from 'class-validator';
 import { Disease } from 'src/entities/disease.entity';
 import { SampleType } from 'src/entities/sample-type.entity';
+import { findProjectSampleTypeByName } from 'src/modules/sample-type/resolve-project-sample-type';
 import { Sample } from 'src/entities/sample.entity';
 import { LabTest } from 'src/entities/lab-test.entity';
 import { Project } from 'src/entities/project.entity';
@@ -208,6 +209,7 @@ export class ImportValidationService {
           raw,
           row,
           diseaseGroup,
+          projectId,
           projectDiseases,
         )),
       );
@@ -373,6 +375,7 @@ export class ImportValidationService {
     raw: Record<string, any>,
     row: number,
     diseaseGroup: DiseaseGroup,
+    projectId: string,
     projectDiseases: string[],
   ): Promise<RowError[]> {
     const errors: RowError[] = [];
@@ -527,14 +530,16 @@ export class ImportValidationService {
     }
 
     if (raw['sampleType']) {
-      const sampleType = await this.sampleTypeRepository.findOne({
-        where: { name: ILike(raw['sampleType']) },
-      });
+      const sampleType = await findProjectSampleTypeByName(
+        this.sampleTypeRepository.manager,
+        projectId,
+        String(raw['sampleType']),
+      );
       if (!sampleType) {
         errors.push({
           row,
           column: 'sampleType',
-          message: `Sample type "${raw['sampleType']}" is not set up yet. Ask a workspace admin to add it under Manage > Sample Types, then re-upload.`,
+          message: `Sample type "${raw['sampleType']}" is not set up for this project. Ask a project admin to add it on the project's Sample Types page, then re-upload.`,
         });
       } else if (
         !diseases.some((d) => (sampleType.diseaseShortNames ?? []).includes(d))
@@ -542,7 +547,7 @@ export class ImportValidationService {
         errors.push({
           row,
           column: 'sampleType',
-          message: `Sample type "${raw['sampleType']}" exists but isn't tagged for ${diseases.join(', ')}. Ask a workspace admin to update it under Manage > Sample Types, then re-upload.`,
+          message: `Sample type "${raw['sampleType']}" exists but isn't tagged for ${diseases.join(', ')}. Ask a project admin to update it on the project's Sample Types page, then re-upload.`,
         });
       }
     }
