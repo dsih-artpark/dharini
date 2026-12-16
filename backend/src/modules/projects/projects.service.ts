@@ -35,6 +35,7 @@ import { Project } from 'src/entities/project.entity';
 import { Region } from 'src/entities/region.entity';
 import { Role } from 'src/entities/role.entity';
 import { SampleType } from 'src/entities/sample-type.entity';
+import { findProjectSampleTypeByName } from 'src/modules/sample-type/resolve-project-sample-type';
 import { Sample } from 'src/entities/sample.entity';
 import { Site } from 'src/entities/site.entity';
 import { SurveillanceType } from 'src/entities/surveillance-type.entity';
@@ -2730,12 +2731,17 @@ export class ProjectsService {
         );
         const diseaseIds = diseaseList.map((disease: any) => disease.id);
 
-        const sampleType = await this.sampleTypeRepository.findOne({
-          where: { name: ILike(sample['Sample Type']?.toLowerCase()) },
-        });
-
         // 🔍 Get Site Location fallback
         const visit = bodyData.Visit.find((v) => v['Visit ID*'] === visitId);
+
+        // Sample types belong to a project: match the name in the visit's.
+        const sampleType = sample['Sample Type']
+          ? await findProjectSampleTypeByName(
+              this.sampleTypeRepository.manager,
+              visit['Project ID*'],
+              String(sample['Sample Type']),
+            )
+          : null;
         const siteKey = `${visit['Project ID*']}_${visit['Site Name*']}`;
         const sitePayload = siteMap.get(siteKey)?.createPayload;
 

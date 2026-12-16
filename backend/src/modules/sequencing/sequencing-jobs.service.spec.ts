@@ -695,6 +695,63 @@ describe('SequencingJobsService read endpoints', () => {
     expect(progress.stage).toBe('Alignment');
   });
 
+  const liveProgress = (status: string) => ({
+    runId: 'run-123',
+    externalId: 'ext-1',
+    status,
+    stage: 'publish',
+    stageIndex: 10,
+    stageTotal: 11,
+    stageStartedAt: null,
+    stageElapsedS: 3,
+    stageTypicalS: null,
+    heartbeatAgeS: null,
+    etaS: null,
+    etaAt: null,
+    queuePosition: null,
+    estimatedStartS: null,
+    stages: [{ name: 'publish', status: 'SUCCEEDED', durationS: 3 }],
+  });
+
+  it.each(['SUCCEEDED', 'FAILED', 'CANCELLED'])(
+    'getJobProgress reports RUNNING while the pipeline says %s but the job has no result applied yet',
+    async (pipelineStatus) => {
+      jobRepo.findOne.mockResolvedValue({
+        id: 'job-1',
+        submission: OWNED_SUBMISSION,
+        status: JobStatus.SUBMITTED,
+        runId: 'run-123',
+      });
+      pipelineApi.getRunProgress.mockResolvedValue(
+        liveProgress(pipelineStatus),
+      );
+
+      const progress = await service.getJobProgress(CTX, 'job-1');
+
+      // Not terminal until the webhook (or sweep) has applied the result,
+      // or the web client loads empty results and never asks again.
+      expect(progress.status).toBe('RUNNING');
+      expect(progress.stage).toBe('publish');
+      expect(progress.stages).toEqual([
+        { name: 'publish', status: 'SUCCEEDED', durationS: 3 },
+      ]);
+    },
+  );
+
+  it('getJobProgress passes a non-terminal pipeline status through unchanged', async () => {
+    jobRepo.findOne.mockResolvedValue({
+      id: 'job-1',
+      submission: OWNED_SUBMISSION,
+      status: JobStatus.SUBMITTED,
+      runId: 'run-123',
+    });
+    pipelineApi.getRunProgress.mockResolvedValue(liveProgress('QUEUED'));
+
+    const progress = await service.getJobProgress(CTX, 'job-1');
+
+    expect(progress.status).toBe('QUEUED');
+  });
+
   it('getJobProgress raises NotFoundException for an unknown job id', async () => {
     jobRepo.findOne.mockResolvedValue(null);
     await expect(service.getJobProgress(CTX, 'missing')).rejects.toBeInstanceOf(

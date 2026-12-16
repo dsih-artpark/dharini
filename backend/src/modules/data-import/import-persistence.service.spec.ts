@@ -271,10 +271,19 @@ describe('ImportPersistenceService.persistCollectionRows location', () => {
         ),
       ),
     };
+    // The row's sample type is looked up by name within the project.
+    const sampleTypeQuery: Record<string, jest.Mock> = {};
+    for (const method of ['where', 'andWhere', 'orderBy', 'setParameter']) {
+      sampleTypeQuery[method] = jest.fn(() => sampleTypeQuery);
+    }
+    sampleTypeQuery.getOne = jest.fn(async () => ({ id: 'sample-type-1' }));
     manager = {
-      getRepository: jest.fn((entity) =>
-        entity === Region ? regionRepository : undefined,
-      ),
+      getRepository: jest.fn((entity) => {
+        if (entity === Region) return regionRepository;
+        if (entity === SampleType)
+          return { createQueryBuilder: () => sampleTypeQuery };
+        return undefined;
+      }),
       find: jest.fn(async (entity) => {
         if (entity === Team) return [{ id: 'team-1' }];
         if (entity === Disease)
@@ -282,7 +291,6 @@ describe('ImportPersistenceService.persistCollectionRows location', () => {
         return [];
       }),
       findOne: jest.fn(async (entity) => {
-        if (entity === SampleType) return { id: 'sample-type-1' };
         if (entity === User) return { id: 'user-1' };
         if (entity === UserRole) return { team: 'team-1' };
         // New site, new visit.

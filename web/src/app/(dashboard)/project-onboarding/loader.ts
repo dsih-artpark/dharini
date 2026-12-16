@@ -9,7 +9,6 @@ import type {
   Region,
   ProjectInvite,
 } from "@/src/types/global";
-import { SampleType } from "@/src/types/sample";
 
 export const getProjectDetail = async (
   projectId: string,
@@ -64,20 +63,6 @@ export const fetchSurveillanceTypes = async (): Promise<
     throw new Error(
       "An unknown error occurred while fetching surveillance-types.",
     );
-  }
-};
-
-export const fetchSampleTypes = async (): Promise<
-  ApiResponse<SampleType[]>
-> => {
-  try {
-    const response = await apiClient.get(`/sample-type`);
-    return response.data;
-  } catch (error: unknown) {
-    if (error instanceof AxiosError && error.response?.data?.message) {
-      throw new Error(error.response.data.message);
-    }
-    throw new Error("An unknown error occurred while fetching sample types.");
   }
 };
 

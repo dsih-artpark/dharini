@@ -162,6 +162,14 @@ export class StatisticsController {
   })
   @ApiQuery({ name: 'siteId', required: false, type: String })
   @ApiQuery({ name: 'sampleTypeId', required: false, type: String })
+  @ApiQuery({
+    name: 'sampleTypeName',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+  })
   @ApiQuery({ name: 'testResult', required: false, type: String })
   @ApiQuery({ name: 'variant', required: false, type: String })
   @ApiQuery({ name: 'projectId', required: false, type: String })
@@ -331,6 +339,14 @@ export class StatisticsController {
     isArray: true,
   })
   @ApiQuery({
+    name: 'sampleTypeName',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+  })
+  @ApiQuery({
     name: 'testResult',
     required: false,
     type: String,
@@ -425,6 +441,14 @@ export class StatisticsController {
     isArray: true,
   })
   @ApiQuery({
+    name: 'sampleTypeName',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+  })
+  @ApiQuery({
     name: 'testResult',
     required: false,
     type: String,
@@ -470,6 +494,14 @@ export class StatisticsController {
     type: String,
     isArray: true,
   })
+  @ApiQuery({
+    name: 'sampleTypeName',
+    required: false,
+    type: String,
+    isArray: true,
+    description:
+      "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+  })
   @ApiQuery({ name: 'startDate', required: false, type: String })
   @ApiQuery({ name: 'endDate', required: false, type: String })
   @Get('site-comparison')
@@ -488,8 +520,8 @@ export class StatisticsController {
 
   @CheckPolicies((ability: AppAbility) => ability.can(Action.Read, 'sample'))
   @ApiQuery({ name: 'projectId', required: false, type: String })
-  @ApiQuery({ name: 'sampleType1Id', required: true, type: String })
-  @ApiQuery({ name: 'sampleType2Id', required: true, type: String })
+  @ApiQuery({ name: 'sampleType1Name', required: true, type: String })
+  @ApiQuery({ name: 'sampleType2Name', required: true, type: String })
   @ApiQuery({ name: 'siteId', required: false, type: String, isArray: true })
   @ApiQuery({ name: 'stateId', required: false, type: String, isArray: true })
   @ApiQuery({ name: 'startDate', required: false, type: String })

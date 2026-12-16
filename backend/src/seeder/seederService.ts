@@ -5,12 +5,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Disease } from 'src/entities/disease.entity';
 import { Permission } from 'src/entities/permission.entity';
 import { Role } from 'src/entities/role.entity';
-import { SampleType } from 'src/entities/sample-type.entity';
 import { SurveillanceType } from 'src/entities/surveillance-type.entity';
 import { User } from 'src/entities/user.entity';
 import { UserService } from 'src/modules/users/users.service';
 import { DataSource, Repository } from 'typeorm';
-import { diseases, roles, sampleTypes, surveillanceTypes } from './data';
+import { diseases, roles, surveillanceTypes } from './data';
 import { seedGeoLensData } from './seed-geolens';
 
 @Injectable()
@@ -24,8 +23,6 @@ export class SeederService {
     private roleRepository: Repository<Role>,
     @InjectRepository(Permission)
     private permissionRepository: Repository<Permission>,
-    @InjectRepository(SampleType)
-    private sampleTypeRepository: Repository<SampleType>,
     @InjectRepository(User)
     private userRepository: Repository<User>,
     private userService: UserService,
@@ -142,40 +139,8 @@ export class SeederService {
       }
     }
 
-    for (const typeData of sampleTypes) {
-      let surveillanceType = await this.surveillanceTypeRepository.findOne({
-        where: { name: typeData.name },
-      });
-
-      if (!surveillanceType) {
-        surveillanceType = this.surveillanceTypeRepository.create({
-          name: typeData.name,
-        });
-        await this.surveillanceTypeRepository.save(surveillanceType);
-      }
-
-      for (const sample of typeData.samples) {
-        const existingSampleType = await this.sampleTypeRepository.findOne({
-          where: {
-            name: sample.name,
-            surveillanceType: { id: surveillanceType.id },
-          },
-        });
-
-        // Only create when missing. Do NOT update existing sample types —
-        // emojiIcon and diseaseShortNames may be edited manually in the DB
-        // and must not be overwritten on every deployment/restart.
-        if (!existingSampleType) {
-          const sampleEntry = this.sampleTypeRepository.create({
-            name: sample.name,
-            surveillanceType,
-            emojiIcon: sample.emojiIcon,
-            diseaseShortNames: sample.diseases,
-          });
-          await this.sampleTypeRepository.save(sampleEntry);
-        }
-      }
-    }
+    // Sample types are not seeded: each project adds its own, by hand or by
+    // importing from the sampleTypes list in ./data.
 
     await this.seedSuperAdmin();
 

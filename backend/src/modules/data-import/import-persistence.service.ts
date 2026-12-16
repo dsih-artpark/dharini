@@ -6,7 +6,7 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, ILike, In, IsNull, QueryFailedError } from 'typeorm';
 import { Disease } from 'src/entities/disease.entity';
-import { SampleType } from 'src/entities/sample-type.entity';
+import { findProjectSampleTypeByName } from 'src/modules/sample-type/resolve-project-sample-type';
 import { Sample } from 'src/entities/sample.entity';
 import { Site } from 'src/entities/site.entity';
 import { Location } from 'src/entities/location.entity';
@@ -73,9 +73,11 @@ export class ImportPersistenceService {
         const diseases = await manager.find(Disease, {
           where: diseaseShortNames.map((shortName) => ({ shortName })),
         });
-        const sampleType = await manager.findOne(SampleType, {
-          where: { name: ILike(row['sampleType']) },
-        });
+        const sampleType = await findProjectSampleTypeByName(
+          manager,
+          projectId,
+          String(row['sampleType'] ?? ''),
+        );
         const collector = await this.resolveOrCreateCollectorByEmail(
           manager,
           collectorCache,

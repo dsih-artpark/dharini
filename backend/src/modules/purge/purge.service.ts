@@ -10,6 +10,7 @@ import { Visit } from '../../entities/visit.entity';
 import { Sample } from '../../entities/sample.entity';
 import { LabTest } from '../../entities/lab-test.entity';
 import { SampleAudit } from '../../entities/sample-audit.entity';
+import { SampleType } from '../../entities/sample-type.entity';
 import { Invite } from '../../entities/invite.entity';
 import { UserRole } from '../../entities/user-role.entity';
 import { User } from '../../entities/user.entity';
@@ -333,7 +334,16 @@ export class PurgeService {
         .where('projectId = :projectId', { projectId })
         .execute();
 
-      // 8. Delete project from ManyToMany join tables (CASCADE; deleted explicitly)
+      // 8. Delete the project's own sample types (sample_types.projectId is
+      //    NO ACTION). The samples using them were deleted in step 1.
+      await manager
+        .createQueryBuilder()
+        .delete()
+        .from(SampleType)
+        .where('projectId = :projectId', { projectId })
+        .execute();
+
+      // 9. Delete project from ManyToMany join tables (CASCADE; deleted explicitly)
       const joinTables = [
         'project_admins',
         'project_diseases',
@@ -350,7 +360,7 @@ export class PurgeService {
           .execute();
       }
 
-      // 9. Delete project itself
+      // 10. Delete project itself
       await manager
         .createQueryBuilder()
         .delete()

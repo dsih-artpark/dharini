@@ -116,6 +116,13 @@ const LOCAL_STATUS_AS_RUN_STATUS: Record<JobStatus, string> = {
   [JobStatus.CANCELLED]: 'CANCELLED',
 };
 
+/** Pipeline statuses after which a run does not change again. */
+const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
+  'SUCCEEDED',
+  'FAILED',
+  'CANCELLED',
+]);
+
 function asString(value: unknown): string | null {
   if (value == null) return null;
   return typeof value === 'string' ? value : String(value);
@@ -855,7 +862,17 @@ export class SequencingJobsService {
     try {
       const progress = await this.pipelineApi.getRunProgress(job.runId);
       return {
-        status: progress.status,
+        // The pipeline says a run is finished as soon as its last stage
+        // ends, but its results (metrics, artifacts, variants) only reach
+        // this job when the webhook, or the reconciliation sweep, applies
+        // them, and that has not happened yet: the job would be terminal
+        // and have taken the fast path above. The web client loads results
+        // once, on the first terminal status it sees, so passing the
+        // pipeline's status through here showed a finished run with no
+        // results. Keep reporting RUNNING until the job itself is terminal.
+        status: TERMINAL_RUN_STATUSES.has(progress.status)
+          ? 'RUNNING'
+          : progress.status,
         stage: progress.stage,
         stageIndex: progress.stageIndex,
         stageTotal: progress.stageTotal,

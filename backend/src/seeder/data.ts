@@ -339,6 +339,9 @@ export const surveillanceTypes = [
   },
 ];
 
+// Ready-made sample types, grouped by surveillance type. They are NOT seeded:
+// each project starts empty, and its admins pick from this list with Import on
+// the project's Sample Types page (SampleTypeService.importForProject).
 export const sampleTypes = [
   {
     name: 'Environmental',
@@ -356,7 +359,7 @@ export const sampleTypes = [
       { name: 'Slurry', emojiIcon: '💩', diseases: ['FMD', 'LSD'] },
       { name: 'Dung Pile', emojiIcon: '💩', diseases: ['FMD', 'LSD'] },
       { name: 'Fecal', emojiIcon: '💩', diseases: ['AI'] },
-      { name: 'Litre', emojiIcon: '🗑️', diseases: ['AI'] },
+      { name: 'Litter', emojiIcon: '🗑️', diseases: ['AI'] },
       { name: 'Feather', emojiIcon: '🪶', diseases: ['AI'] },
       {
         name: 'Drinking Water',

@@ -78,7 +78,7 @@ Your role decides which screens and buttons you see. Dharini has seven roles, de
 | Role | Where you work | What you do |
 | --- | --- | --- |
 | **Workspace Admin** | Web portal | Runs the whole workspace: creates projects and teams, invites people, manages members, settings, sample types and species. Added automatically to the person who signs up and creates the workspace |
-| **Project Admin** | Web portal | Named as the admin of a project (also called **Project Viewer** in the system). Follows the project's teams, sites, visits, samples and test results with read-only access, and can submit sequences for SNP Analysis |
+| **Project Admin** | Web portal | Named as the admin of a project (also called **Project Viewer** in the system). Follows the project's teams, sites, visits, samples and test results with read-only access, and can manage its sample types and submit sequences for SNP Analysis |
 | **Team Admin** | Web portal | Oversees a project and its teams: sites, visits, samples, test results and team progress, and the dashboards |
 | **Collector Admin** | Mobile app | A lead collector who collects samples and also adds and removes team members and tracks team progress |
 | **Collector** | Mobile app | Registers sites, completes visits, and collects samples |

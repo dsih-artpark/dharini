@@ -10,7 +10,7 @@ Admins use the Dharini web portal to set up projects, manage people, schedule an
 Which buttons you see depends on your role:
 
 - **Workspace Admins** (the person who created the workspace) can do everything inside it, including creating projects and inviting people to the workspace.
-- **Project Admins** (also called Project Viewers) follow one project's teams, sites, visits, samples and results with read-only access. They can submit sequences for SNP Analysis but cannot create or edit sites, visits or samples.
+- **Project Admins** (also called Project Viewers) follow one project's teams, sites, visits, samples and results with read-only access. They can manage the project's sample types and submit sequences for SNP Analysis, but cannot create or edit sites, visits or samples.
 - **Team Admins** oversee a project and its teams: sites, visits, samples, results and team progress.
 - **Collector Admins and Lab Admins** manage the members of their own teams.
 
@@ -32,7 +32,7 @@ Select a project to open its page. A project page shows:
 - **Team Allocation & Progress** – With a **View All Team Members** link
 - **Download Data** to export the project's data as a CSV file
 
-At the top of the project page, the buttons are **Edit Project Details**, **Manage Access**, **Upload Data** and **Create Site**. You only see the ones your role allows.
+At the top of the project page, the buttons are **Edit Project Details**, **Manage Access**, **Sample Types**, **Upload Data** and **Create Site**. You only see the ones your role allows.
 
 ### Creating a Project
 
@@ -50,6 +50,7 @@ The person who created the workspace creates projects. Make sure the right works
    - **Phone Number** and **Team address**
    - **Admin** – Tick this on at least one team. Its team lead becomes the project's **Project Admin**. The form will not save until one team is ticked ("Select any 1 team as primary").
 4. Select **Create Project**.
+5. Open the new project and [add its sample types](#managing-sample-types). A new project has none, and collectors cannot record samples until you add some.
 
 ### Editing a Project
 
@@ -57,14 +58,26 @@ The person who created the workspace creates projects. Make sure the right works
 2. Change the diseases, surveillance types or locations.
 3. Save your changes. You see "Project details updated successfully!".
 
-### Managing Sample Types and Species
+### Managing Sample Types
 
-Workspace owners and Super Admins also see **Manage Sample Types** and **Manage Species** on the **Projects** page. Use these to add or change the sample types and animal species that collectors can choose from. They are defined once at the workspace level and used by every project, so set them up before you create projects.
+Each project has its own list of sample types, which is what its collectors can choose from. Changing the list in one project does not affect any other project. The project's **Project Admin**, Workspace Admins and Super Admins can change it. Everyone else in the project can view it.
 
-- A **sample type** has a name, an emoji icon, an abbreviation, a surveillance type (for example Environmental or Clinical) and the diseases it applies to.
-- A **species** has a name, an emoji icon, an abbreviation and the diseases it applies to.
+1. Open the project and select **Sample Types**.
+2. Add the sample types you need:
+   - **Import** – Pick from a ready-made list for the project's diseases. You can edit them afterwards.
+   - **Add Sample Type** – Create your own. Enter a name and a surveillance type (Environmental or Clinical). The emoji icon, abbreviation and diseases are optional.
+3. To change a sample type, select **Edit**.
+4. To stop offering a sample type to collectors, select **Deactivate**. Samples already collected keep it. Select **Activate** to bring it back.
 
-The abbreviations are used to build sample IDs. For example, a sample type abbreviated `CL` on species `CH` produces IDs like `CH/CL/26-07/100001`. An abbreviation containing a slash, such as `NA/EN`, replaces the species part too.
+Use the same name for the same sample type in every project. The dashboards and **Comparison** match sample types across projects by name, ignoring capital letters.
+
+### Managing Species
+
+Workspace owners and Super Admins also see **Manage Species** on the **Projects** page. Use it to add or change the animal species that collectors can choose from. Species are shared by every project, so set them up before you create projects. A species has a name, an emoji icon, an abbreviation and the diseases it applies to.
+
+### Abbreviations in Sample IDs
+
+The abbreviations of the sample type and the species are used to build sample IDs. For example, a sample type abbreviated `CL` on species `CH` produces IDs like `CH/CL/26-07/100001`. An abbreviation containing a slash, such as `NA/EN`, replaces the species part too.
 
 ## Setting Up a Project After an Invitation
 
@@ -90,7 +103,7 @@ A member's name and phone number are part of their own profile, so editing them 
 
 **Available team roles:**
 
-- **Project Admin** – Named as the project's admin. Read-only access to the project, plus SNP Analysis submissions. Set with the **Admin** box on a team, not chosen from this list
+- **Project Admin** – Named as the project's admin. Read-only access to the project, plus managing its sample types and SNP Analysis submissions. Set with the **Admin** box on a team, not chosen from this list
 - **Team Admin** – Oversees the project and its teams
 - **Collector Admin** – A lead collector. Also sees the **Team** tab in the mobile app
 - **Collector** – Field data collection

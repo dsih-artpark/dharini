@@ -18,6 +18,7 @@ import { StatusType } from '../common/enums/status.enum';
 import { Disease } from './disease.entity';
 import { LabTest } from './lab-test.entity';
 import { Region } from './region.entity';
+import { SampleType } from './sample-type.entity';
 import { Site } from './site.entity';
 import { SurveillanceType } from './surveillance-type.entity';
 import { Team } from './team.entity';
@@ -96,6 +97,11 @@ export class Project {
   @ApiHideProperty()
   @OneToMany(() => LabTest, (labTest) => labTest.project, { cascade: true })
   labTests: LabTest[];
+
+  @Exclude()
+  @ApiHideProperty()
+  @OneToMany(() => SampleType, (sampleType) => sampleType.project)
+  sampleTypes: SampleType[];
 
   @Exclude()
   @ApiHideProperty()

@@ -209,8 +209,9 @@ The startup seeder (not the migrations) loads the reference data and creates the
 - roles and permissions
 - diseases
 - surveillance types
-- sample types
 - one super-admin account, if `SUPER_ADMIN_EMAIL` is set
+
+It does not create sample types. Each project has its own, added on the project's **Sample Types** page (see [Managing Sample Types](/user-guide/team-admin#managing-sample-types)).
 
 Existing rows are kept, so running it repeatedly is safe. After the server is listening, the backend also loads the GeoLens map layers into the `bio_*` tables: about 525,000 rows of wetlands and water bodies, from about 77 MB of compressed files. It fills only tables that are empty. The poultry farm and livestock market tables stay empty unless you supply your own data. Put them in the `geolens-data` folder of the repository, which holds a README and example files (Docker Compose mounts it and sets `GEOLENS_DATA_DIR`); `DATA_SOURCES.md` in the repository has the file names and steps.
 

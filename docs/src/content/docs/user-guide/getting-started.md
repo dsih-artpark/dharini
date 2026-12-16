@@ -75,7 +75,7 @@ Dharini has seven roles. Your role decides which menu items and actions you see.
 | Role | What they do |
 | --- | --- |
 | **Workspace Admin** | Runs the whole workspace. Added automatically to anyone who signs up and creates a workspace. Creates projects and teams, invites people to the workspace and to projects, manages workspace members and settings, and manages sample types, species and data. Has access to everything inside the workspace. |
-| **Project Admin** | Named as the admin of a project. Also called **Project Viewer** in the system. Follows the project's teams, sites, collection plans, visits, samples and test results with read-only access, and can submit sequences for SNP Analysis. Does not create or edit sites, visits or samples. |
+| **Project Admin** | Named as the admin of a project. Also called **Project Viewer** in the system. Follows the project's teams, sites, collection plans, visits, samples and test results with read-only access. Can manage the project's sample types and submit sequences for SNP Analysis. Does not create or edit sites, visits or samples. |
 | **Team Admin** | Oversees a project and its teams. Follows the project's teams, sites, collection plans, visits, samples and test results, tracks progress on the Monitor pages (Dashboard, Comparison, GeoLens), and submits sequences for SNP Analysis. |
 | **Collector Admin** | Lead field collector. Does everything a Collector can, and also adds, edits and removes the members of their collector team. |
 | **Collector** | Collects samples in the field using the mobile app. Creates and updates sites, visits and samples, and can view the project's other data. |

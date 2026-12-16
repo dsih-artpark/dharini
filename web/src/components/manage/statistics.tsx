@@ -77,20 +77,12 @@ export default function Statistics() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {(isSuperAdmin || isWorkspaceAdmin) && (
-              <>
-                <Link
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-40 px-4 py-2.5 text-sm font-medium leading-[21px] text-white transition-colors hover:bg-primary-700"
-                  href="/manage/sample-types"
-                >
-                  Manage Sample Types
-                </Link>
-                <Link
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-40 px-4 py-2.5 text-sm font-medium leading-[21px] text-white transition-colors hover:bg-primary-700"
-                  href="/manage/species"
-                >
-                  Manage Species
-                </Link>
-              </>
+              <Link
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-40 px-4 py-2.5 text-sm font-medium leading-[21px] text-white transition-colors hover:bg-primary-700"
+                href="/manage/species"
+              >
+                Manage Species
+              </Link>
             )}
             {allowCreateProject && (
               <button

@@ -107,12 +107,17 @@ export type Sample = {
   details?: any;
 };
 
+export type SampleTypeStatus = "active" | "inactive" | "deleted";
+
 export type SampleType = {
   id: string;
   name: string;
   emojiIcon?: string | null;
   abbreviation?: string | null;
   diseaseShortNames?: string[] | null;
+  status?: SampleTypeStatus;
+  // Every sample type belongs to exactly one project.
+  projectId?: string;
   surveillanceType?: {
     id: string;
     name: string;

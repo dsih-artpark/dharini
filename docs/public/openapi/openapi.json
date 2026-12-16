@@ -5056,40 +5056,6 @@
       }
     },
     "/sample-type": {
-      "post": {
-        "operationId": "SampleTypeController_create",
-        "parameters": [],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateSampleTypeDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SampleTypeResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "SampleType"
-        ]
-      },
       "get": {
         "operationId": "SampleTypeController_findAll",
         "parameters": [],
@@ -5149,15 +5115,232 @@
         "tags": [
           "SampleType"
         ]
-      },
-      "patch": {
-        "operationId": "SampleTypeController_update",
+      }
+    },
+    "/projects/{projectId}/sample-types": {
+      "get": {
+        "operationId": "ProjectSampleTypeController_findAll",
         "parameters": [
           {
-            "name": "id",
+            "name": "projectId",
             "required": true,
             "in": "path",
-            "description": "Sample type UUID",
+            "description": "Project id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeInactive",
+            "required": false,
+            "in": "query",
+            "description": "Also return turned-off types (for the admin page)",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListProjectSampleTypeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProjectSampleType"
+        ]
+      },
+      "post": {
+        "operationId": "ProjectSampleTypeController_create",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSampleTypeDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleTypeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProjectSampleType"
+        ]
+      }
+    },
+    "/projects/{projectId}/sample-types/name-suggestions": {
+      "get": {
+        "operationId": "ProjectSampleTypeController_nameSuggestions",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleTypeNameSuggestionsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProjectSampleType"
+        ]
+      }
+    },
+    "/projects/{projectId}/sample-types/import-options": {
+      "get": {
+        "operationId": "ProjectSampleTypeController_importOptions",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleTypeImportOptionsResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProjectSampleType"
+        ]
+      }
+    },
+    "/projects/{projectId}/sample-types/import": {
+      "post": {
+        "operationId": "ProjectSampleTypeController_import",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportSampleTypesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSampleTypeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "ProjectSampleType"
+        ]
+      }
+    },
+    "/projects/{projectId}/sample-types/{sampleTypeId}": {
+      "patch": {
+        "operationId": "ProjectSampleTypeController_update",
+        "parameters": [
+          {
+            "name": "projectId",
+            "required": true,
+            "in": "path",
+            "description": "Project id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sampleTypeId",
+            "required": true,
+            "in": "path",
             "schema": {
               "type": "string"
             }
@@ -5191,7 +5374,7 @@
           }
         ],
         "tags": [
-          "SampleType"
+          "ProjectSampleType"
         ]
       }
     },
@@ -5732,6 +5915,18 @@
             }
           },
           {
+            "name": "sampleTypeName",
+            "required": false,
+            "in": "query",
+            "description": "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "sampleTypeId",
             "required": false,
             "in": "query",
@@ -6045,6 +6240,18 @@
             }
           },
           {
+            "name": "sampleTypeName",
+            "required": false,
+            "in": "query",
+            "description": "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "sampleTypeId",
             "required": false,
             "in": "query",
@@ -6323,6 +6530,18 @@
             }
           },
           {
+            "name": "sampleTypeName",
+            "required": false,
+            "in": "query",
+            "description": "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "sampleTypeId",
             "required": false,
             "in": "query",
@@ -6407,6 +6626,18 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "sampleTypeName",
+            "required": false,
+            "in": "query",
+            "description": "Sample type name keys (lowercased, trimmed); matches every project's type with that name",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           {
@@ -6510,7 +6741,7 @@
             }
           },
           {
-            "name": "sampleType2Id",
+            "name": "sampleType2Name",
             "required": true,
             "in": "query",
             "schema": {
@@ -6518,7 +6749,7 @@
             }
           },
           {
-            "name": "sampleType1Id",
+            "name": "sampleType1Name",
             "required": true,
             "in": "query",
             "schema": {
@@ -11216,6 +11447,17 @@
               "type": "string"
             }
           },
+          "abbreviation": {
+            "type": "string",
+            "nullable": true,
+            "description": "Abbreviation used in the accession ID. A plain value (CL) is combined with the species abbreviation as {species}/{sampleType}. A value containing a slash (NA/EN) supplies both segments itself and skips the species, which is how environmental sample types are configured.",
+            "example": "CL"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Project this sample type belongs to"
+          },
           "id": {
             "type": "string"
           },
@@ -15526,56 +15768,6 @@
           }
         }
       },
-      "CreateSampleTypeDto": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Name",
-            "example": "Blood"
-          },
-          "surveillanceType": {
-            "type": "object",
-            "format": "uuid",
-            "description": "surveillanceType",
-            "example": "Clinical surveillanceTypeId"
-          },
-          "emojiIcon": {
-            "type": "string",
-            "description": "Dynamic emoji for the sample type",
-            "example": "🚰"
-          },
-          "abbreviation": {
-            "type": "string",
-            "description": "Abbreviation for the sample type",
-            "example": "CL"
-          },
-          "diseaseShortNames": {
-            "description": "List of applicable disease short names",
-            "example": [
-              "AI",
-              "FMD"
-            ],
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "status": {
-            "enum": [
-              "active",
-              "inactive",
-              "deleted"
-            ],
-            "type": "string",
-            "description": "Status"
-          }
-        },
-        "required": [
-          "name",
-          "surveillanceType"
-        ]
-      },
       "SampleTypeResponseData": {
         "type": "object",
         "properties": {
@@ -15596,6 +15788,17 @@
             "items": {
               "type": "string"
             }
+          },
+          "abbreviation": {
+            "type": "string",
+            "nullable": true,
+            "description": "Abbreviation used in the accession ID. A plain value (CL) is combined with the species abbreviation as {species}/{sampleType}. A value containing a slash (NA/EN) supplies both segments itself and skips the species, which is how environmental sample types are configured.",
+            "example": "CL"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Project this sample type belongs to"
           },
           "id": {
             "type": "string"
@@ -15631,25 +15834,6 @@
           "updatedAt"
         ]
       },
-      "SampleTypeResponse": {
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string"
-          },
-          "data": {
-            "$ref": "#/components/schemas/SampleTypeResponseData"
-          }
-        },
-        "required": [
-          "success",
-          "message",
-          "data"
-        ]
-      },
       "ListSampleTypeResponse": {
         "type": "object",
         "properties": {
@@ -15672,18 +15856,158 @@
           "data"
         ]
       },
-      "UpdateSampleTypeDto": {
+      "SampleTypeResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SampleTypeResponseData"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ]
+      },
+      "ListProjectSampleTypeResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SampleTypeResponseData"
+            }
+          },
+          "canManage": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data",
+          "canManage"
+        ]
+      },
+      "SampleTypeNameSuggestionsResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ]
+      },
+      "SampleTypeImportOption": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "emojiIcon": {
+            "type": "string"
+          },
+          "diseaseShortNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "surveillanceType": {
+            "type": "string"
+          },
+          "added": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "emojiIcon",
+          "diseaseShortNames",
+          "surveillanceType",
+          "added"
+        ]
+      },
+      "SampleTypeImportOptionsResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SampleTypeImportOption"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "data"
+        ]
+      },
+      "ImportSampleTypesDto": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "minItems": 1,
+            "description": "Names picked from the import options of the project",
+            "example": [
+              "Blood",
+              "Soil"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "names"
+        ]
+      },
+      "CreateSampleTypeDto": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "description": "Name",
+            "maxLength": 255,
+            "description": "Name, unique within the project (ignoring case and surrounding spaces)",
             "example": "Blood"
           },
           "surveillanceType": {
-            "type": "object",
+            "type": "string",
             "format": "uuid",
-            "description": "surveillanceType",
+            "description": "Surveillance type id",
             "example": "Clinical surveillanceTypeId"
           },
           "emojiIcon": {
@@ -15697,7 +16021,7 @@
             "example": "CL"
           },
           "diseaseShortNames": {
-            "description": "List of applicable disease short names",
+            "description": "Applicable disease short names; must be among the project's diseases",
             "example": [
               "AI",
               "FMD"
@@ -15708,13 +16032,62 @@
             }
           },
           "status": {
+            "type": "string",
             "enum": [
               "active",
-              "inactive",
-              "deleted"
+              "inactive"
             ],
+            "description": "Turned-off types stay on existing samples but are not offered"
+          }
+        },
+        "required": [
+          "name",
+          "surveillanceType"
+        ]
+      },
+      "UpdateSampleTypeDto": {
+        "type": "object",
+        "properties": {
+          "name": {
             "type": "string",
-            "description": "Status"
+            "maxLength": 255,
+            "description": "Name, unique within the project (ignoring case and surrounding spaces)",
+            "example": "Blood"
+          },
+          "surveillanceType": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Surveillance type id",
+            "example": "Clinical surveillanceTypeId"
+          },
+          "emojiIcon": {
+            "type": "string",
+            "description": "Dynamic emoji for the sample type",
+            "example": "🚰"
+          },
+          "abbreviation": {
+            "type": "string",
+            "description": "Abbreviation for the sample type",
+            "example": "CL"
+          },
+          "diseaseShortNames": {
+            "description": "Applicable disease short names; must be among the project's diseases",
+            "example": [
+              "AI",
+              "FMD"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "description": "Turned-off types stay on existing samples but are not offered"
           }
         }
       },

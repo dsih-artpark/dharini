@@ -6,13 +6,26 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   ManyToOne,
+  JoinColumn,
+  Index,
 } from 'typeorm';
 import { Sample } from './sample.entity';
 import { StatusType } from '../common/enums/status.enum';
 import { SurveillanceType } from './surveillance-type.entity';
+import { Project } from './project.entity';
 import { Exclude } from 'class-transformer';
 import { ApiHideProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+// Every sample type belongs to exactly one project. Rows with no project are
+// the shared list from before sample types were per project: nothing lists
+// them, and they are only kept so ids cached on older mobile builds can still
+// be matched by name to the visit's project (see resolveProjectSampleType).
+//
+// Both indexes below are created by migration 1798000000000. They are declared
+// with synchronize: false so development schema sync leaves them alone: the
+// unique one is on an expression TypeORM cannot describe, and sync drops any
+// index the entity does not declare.
+@Index('UQ_sample_types_project_name', { synchronize: false })
 @Entity('sample_types')
 export class SampleType {
   @PrimaryGeneratedColumn('uuid')
@@ -57,6 +70,22 @@ export class SampleType {
     (surveillanceType) => surveillanceType.sampleTypes,
   )
   surveillanceType: SurveillanceType;
+
+  @Exclude()
+  @ApiHideProperty()
+  @ManyToOne(() => Project, (project) => project.sampleTypes, {
+    nullable: true,
+  })
+  @JoinColumn({
+    name: 'projectId',
+    foreignKeyConstraintName: 'FK_sample_types_project_id',
+  })
+  project?: Project | null;
+
+  @ApiPropertyOptional({ description: 'Project this sample type belongs to' })
+  @Index('IDX_sample_types_project_id', { synchronize: false })
+  @Column({ type: 'text', nullable: true })
+  projectId?: string | null;
 
   @Column({
     type: 'enum',

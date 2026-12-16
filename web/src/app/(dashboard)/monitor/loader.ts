@@ -6,6 +6,7 @@ import type {
   SurveillanceType,
 } from "@/src/types/global";
 import type { ExploreSite } from "@/src/types/site";
+import { withSampleTypeName } from "@/src/utils/sample-type-params";
 import {
   DiseaseWisePositiveSampleStat,
   DiseaseWisePositiveSitesStat,
@@ -89,7 +90,7 @@ export const getSiteStatByTestResultAndDiseaseApi = async (params: {
 }): Promise<ApiResponse<ExploreSite>> => {
   try {
     const response = await apiClient.get(`/statistics/explore-sites`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {
@@ -168,7 +169,7 @@ export const getMonitorDashboardStatsApi = async (params: {
 }): Promise<ApiResponse<MonitorDashboardData>> => {
   try {
     const response = await apiClient.get(`/statistics/monitor-dashboard`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {
@@ -184,7 +185,7 @@ export const getSiteWiseAnalysisApi = async (
 ): Promise<ApiResponse<SiteWiseAnalysisData[]>> => {
   try {
     const response = await apiClient.get(`/statistics/site-wise-analysis`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {
@@ -200,7 +201,7 @@ export const getDiseaseWiseAnalysisApi = async (
 ): Promise<ApiResponse<DiseaseWiseAnalysisData[]>> => {
   try {
     const response = await apiClient.get(`/statistics/disease-wise-analysis`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {
@@ -216,7 +217,7 @@ export const getSampleWiseAnalysisApi = async (
 ): Promise<ApiResponse<SampleWiseAnalysisData[]>> => {
   try {
     const response = await apiClient.get(`/statistics/sample-wise-analysis`, {
-      params,
+      params: withSampleTypeName(params),
     });
     return response.data;
   } catch (error: unknown) {

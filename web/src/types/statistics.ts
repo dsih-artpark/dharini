@@ -143,6 +143,7 @@ export type FilterType = {
   districtId: string | string[];
   diseaseId: string | string[];
   siteId: string | string[];
+  // Sample type name keys (see utils/sample-type-params), not ids.
   sampleTypeId: string | string[];
   testResult: string | string[];
   variant?: string | string[];
@@ -218,6 +219,7 @@ export type ComparisonFilterType = {
   stateId: string | string[];
   districtId: string | string[];
   diseaseId: string | string[];
+  // Sample type name keys (see utils/sample-type-params), not ids.
   sampleTypeId: string | string[];
   startDate: string;
   endDate: string;
