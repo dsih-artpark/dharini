@@ -10,6 +10,7 @@ import type {
   QueueStatus,
   SequencingJobLiveStatus,
   SequencingProcessingJob,
+  SequencingProject,
   SequencingRecord,
   SequencingRecordStatus,
 } from "@/src/app/(dashboard)/sequencing/sequencing-processing-types";
@@ -18,6 +19,11 @@ type Props = {
   records: SequencingRecord[];
   jobs: SequencingProcessingJob[];
   queue: QueueStatus | null;
+  /** Only the projects the user is allowed to see. */
+  projects: SequencingProject[];
+  /** A project id, or "all". Owned by the dashboard, whose counts use it too. */
+  projectFilter: string;
+  onProjectFilterChange: (projectId: string) => void;
   onUploadClick: () => void;
   /** Ask the dashboard to refetch the submissions + jobs lists now. Called
    *  from here when the shared /progress poll below sees a job cross into
@@ -76,6 +82,9 @@ export default function SequencingRecordsSection({
   records,
   jobs,
   queue,
+  projects,
+  projectFilter,
+  onProjectFilterChange,
   onUploadClick,
   onRefetchNeeded,
 }: Props) {
@@ -247,9 +256,20 @@ export default function SequencingRecordsSection({
   };
 
   const filteredRecords = useMemo(() => {
-    if (statusFilter === "all") return displayRecords;
-    return displayRecords.filter((r) => r.status === statusFilter);
-  }, [displayRecords, statusFilter]);
+    return displayRecords.filter(
+      (r) =>
+        (projectFilter === "all" || r.projectId === projectFilter) &&
+        (statusFilter === "all" || r.status === statusFilter),
+    );
+  }, [displayRecords, projectFilter, statusFilter]);
+
+  const projectOptions = useMemo(
+    () => [
+      { label: "All projects", value: "all" },
+      ...projects.map(({ id, name }) => ({ label: name, value: id })),
+    ],
+    [projects],
+  );
 
   const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE));
   const startIndex = (page - 1) * PAGE_SIZE;
@@ -264,15 +284,19 @@ export default function SequencingRecordsSection({
     setPage(1);
   };
 
+  const handleProjectChange = (projectId: string) => {
+    onProjectFilterChange(projectId);
+    setPage(1);
+  };
+
   const handleDownloadCsv = () => {
     const headers = [
       "Seq ID",
       "Sample ID",
-      "Site",
+      "Source type",
       "Submission date",
       "Status",
       "Format",
-      "Method",
       "Pipeline",
       "Pipeline version",
       "Variants",
@@ -280,11 +304,10 @@ export default function SequencingRecordsSection({
     const rows = filteredRecords.map((r) => [
       r.id,
       r.sampleId,
-      r.siteName,
+      r.sourceType,
       r.submissionDate,
       r.status,
       r.fileFormat,
-      r.sequencingMethod,
       r.pipelineId,
       r.pipelineVersion,
       r.variantCount,
@@ -316,6 +339,14 @@ export default function SequencingRecordsSection({
           </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Select
+              name="project"
+              options={projectOptions}
+              defaultValue={projectFilter}
+              className="h-11 border-grey-20 sm:w-[220px]"
+              isClearable={false}
+              onChange={(e) => handleProjectChange(e.target.value)}
+            />
+            <Select
               name="status"
               options={statusOptions}
               defaultValue={statusFilter}
@@ -325,7 +356,7 @@ export default function SequencingRecordsSection({
             />
             <button
               type="button"
-              className={`inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-grey-20 bg-white px-4 text-base font-semibold text-grey-90 ${FOCUS_RING}`}
+              className={`inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-grey-20 bg-white px-4 text-base font-semibold text-grey-90 ${FOCUS_RING}`}
               onClick={handleDownloadCsv}
             >
               <Download className="h-4 w-4" />
@@ -344,7 +375,10 @@ export default function SequencingRecordsSection({
           onToggleExpand={handleToggleExpand}
           isTrulyEmpty={records.length === 0}
           onUploadClick={onUploadClick}
-          onClearFilter={() => handleFilterChange("all")}
+          onClearFilter={() => {
+            handleFilterChange("all");
+            handleProjectChange("all");
+          }}
           onRefetchNeeded={onRefetchNeeded}
         />
 

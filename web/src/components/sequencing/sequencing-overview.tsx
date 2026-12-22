@@ -25,12 +25,12 @@ const STEP_CARDS: {
     icon: Dna,
     badge: "Start here",
     title: "1. Mutation visualisation",
-    eyebrow: "Step 1 · One sample",
+    eyebrow: "Step 1 · One or more samples",
     description:
-      "Run one sample through a sequencing pipeline and inspect its annotated variants against the reference genome.",
+      "Run samples through a sequencing pipeline and inspect each one's annotated variants against the reference genome.",
     steps: [
-      "Pick a sample: lab sample, NCBI accession or new sample",
       "Choose a pipeline",
+      "Pick a sample: lab sample, NCBI accession or new sample (FASTA takes several at once)",
       "Add the file (NCBI genomes are fetched for you)",
       "Review the variant report",
       "Download the VCF and other results",

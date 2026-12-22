@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle,
   Download,
   Eye,
@@ -34,7 +35,8 @@ import type {
   SequencingRecord,
   SequencingVariant,
 } from "../../app/(dashboard)/sequencing/sequencing-processing-types";
-import RunMetricsSummary, { CopyButton } from "./run-metrics-summary";
+import RunDetailsModal from "./run-details-modal";
+import RunMetricsSummary from "./run-metrics-summary";
 import RunVariantsTable from "./run-variants-table";
 import NativeGenomicVisualizerModal from "./native-genomic-visualizer-modal";
 
@@ -138,12 +140,10 @@ type RetryStatus = "idle" | "pending" | "error";
 // actually act on the failure instead of just reading about it.
 function FailedBanner({
   jobId,
-  runId,
   errorMessage,
   onRefetchNeeded,
 }: {
   jobId: string;
-  runId?: string | null;
   errorMessage?: string | null;
   onRefetchNeeded: () => void;
 }) {
@@ -175,16 +175,7 @@ function FailedBanner({
     <div className="flex items-start gap-3 rounded-lg border border-red-20 bg-red-10 p-4">
       <AlertTriangle className="h-5 w-5 shrink-0 text-red-30" />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-red-30">This run failed</p>
-          {runId && (
-            <div className="flex min-w-0 items-center gap-1.5 rounded bg-red-20/40 px-2 py-0.5 text-xs text-red-30">
-              <span className="font-medium">Run ID:</span>
-              <span className="break-all font-mono font-semibold">{runId}</span>
-              <CopyButton text={runId} label="Run ID" />
-            </div>
-          )}
-        </div>
+        <p className="text-sm font-semibold text-red-30">This run failed</p>
         <p className="mt-1 text-sm text-red-30">
           Something went wrong before this run could finish.
         </p>
@@ -306,7 +297,6 @@ type StageTrackerProps = {
   stageElapsedS: number | null;
   stageTypicalS: number | null;
   heartbeatStale: boolean;
-  runId?: string | null;
 };
 
 // The signature element of this page: a rail driven entirely by the
@@ -322,7 +312,6 @@ function StageTracker({
   stageElapsedS,
   stageTypicalS,
   heartbeatStale,
-  runId,
 }: StageTrackerProps) {
   const activeIndex = stageIndex ?? -1;
   const total = stageTotal ?? stages.length;
@@ -330,20 +319,7 @@ function StageTracker({
   if (stages.length === 0) {
     return (
       <div className="rounded-xl border border-grey-20 bg-white p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-sm font-semibold text-grey-90">
-            Pipeline stages
-          </h3>
-          {runId && (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-grey-20 bg-grey-10 px-2 py-0.5 text-xs text-grey-70">
-              <span className="font-medium text-grey-60">Run ID:</span>
-              <span className="break-all font-mono font-medium text-grey-90">
-                {runId}
-              </span>
-              <CopyButton text={runId} label="Run ID" />
-            </div>
-          )}
-        </div>
+        <h3 className="text-sm font-semibold text-grey-90">Pipeline stages</h3>
         <p className="mt-2 text-sm text-grey-70">
           Preparing this run — stages will appear here once it starts.
         </p>
@@ -354,20 +330,7 @@ function StageTracker({
   return (
     <div className="rounded-xl border border-grey-20 bg-white p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h3 className="text-sm font-semibold text-grey-90">
-            Pipeline stages
-          </h3>
-          {runId && (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-grey-20 bg-grey-10 px-2 py-0.5 text-xs text-grey-70">
-              <span className="font-medium text-grey-60">Run ID:</span>
-              <span className="break-all font-mono font-medium text-grey-90">
-                {runId}
-              </span>
-              <CopyButton text={runId} label="Run ID" />
-            </div>
-          )}
-        </div>
+        <h3 className="text-sm font-semibold text-grey-90">Pipeline stages</h3>
         {overallStatus === "SUCCEEDED" ? (
           <span className="text-xs font-medium text-teal-30">
             All {total} stages complete
@@ -630,7 +593,7 @@ async function openArtifactInNewTab(
 }
 
 // Opens one browser-viewable (HTML) artifact in the in-page viewer, which
-// has its own "Open in new tab".
+// has its own "Open in new tab"; also the "View Details" button beside it.
 function ViewArtifactButton({
   label,
   title,
@@ -691,6 +654,7 @@ export default function SequencingRecordDetailPanel({
   const [isResultsLoading, setIsResultsLoading] = useState(false);
 
   const [isNativePlotOpen, setIsNativePlotOpen] = useState(false);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [viewerState, setViewerState] = useState<ViewerState>({
     status: "closed",
   });
@@ -824,19 +788,23 @@ export default function SequencingRecordDetailPanel({
   const isViewerLoadingUrl = (artifact: SequencingArtifact) =>
     viewerState.status === "loading-url" && viewerState.artifact === artifact;
 
+  const stageTracker = (
+    <StageTracker
+      stages={progress.stages}
+      stageIndex={progress.stageIndex}
+      stageTotal={progress.stageTotal}
+      overallStatus={progress.status}
+      stageElapsedS={progress.stageElapsedS}
+      stageTypicalS={progress.stageTypicalS}
+      heartbeatStale={heartbeatStale}
+    />
+  );
+
   return (
     <>
       <div className="flex flex-col gap-6">
-        <StageTracker
-          stages={progress.stages}
-          stageIndex={progress.stageIndex}
-          stageTotal={progress.stageTotal}
-          overallStatus={progress.status}
-          stageElapsedS={progress.stageElapsedS}
-          stageTypicalS={progress.stageTypicalS}
-          heartbeatStale={heartbeatStale}
-          runId={job.runId}
-        />
+        {/* A finished run's stages are in its details popup. */}
+        {!isSucceeded && stageTracker}
 
         {progress.status === "QUEUED" && (
           <QueueBanner progress={progress} queue={queue} />
@@ -844,7 +812,6 @@ export default function SequencingRecordDetailPanel({
         {progress.status === "FAILED" && (
           <FailedBanner
             jobId={job.id}
-            runId={job.runId}
             errorMessage={job.errorMessage}
             onRefetchNeeded={onRefetchNeeded}
           />
@@ -853,12 +820,12 @@ export default function SequencingRecordDetailPanel({
 
         {isSucceeded &&
           (isResultsLoading ? (
-            <div className="flex items-center gap-2 border-t border-grey-20 pt-6 text-sm text-grey-70">
+            <div className="flex items-center gap-2 text-sm text-grey-70">
               <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" />
               Loading results…
             </div>
           ) : (
-            <div className="flex flex-col gap-6 border-t border-grey-20 pt-6">
+            <div className="flex flex-col gap-6">
               {hasNoArtifacts && (
                 <div className="flex items-start gap-3 rounded-lg border border-yellow-20 bg-yellow-10 p-4">
                   <AlertTriangle className="h-5 w-5 shrink-0 text-yellow-30" />
@@ -876,71 +843,73 @@ export default function SequencingRecordDetailPanel({
                 </div>
               )}
 
-              {(viewableArtifacts.length > 0 ||
-                downloadableArtifacts.length > 0) && (
-                <div className="rounded-xl border border-grey-20 bg-white p-5 shadow-sm">
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-grey-20 pb-4">
-                    <div>
-                      <h3 className="text-base font-semibold text-grey-90">
-                        Analysis Results & Visualization
-                      </h3>
+              {/* Shown even with no files, as it opens the run's details. */}
+              <div className="rounded-xl border border-grey-20 bg-white p-5 shadow-sm">
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-3 ${
+                    downloadableArtifacts.length > 0
+                      ? "border-b border-grey-20 pb-4"
+                      : ""
+                  }`}
+                >
+                  <div>
+                    <h3 className="text-base font-semibold text-grey-90">
+                      Analysis Results & Visualization
+                    </h3>
+                    {!hasNoArtifacts && (
                       <p className="text-xs text-grey-60">
                         Interactive plot and output artifacts
                       </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {SHOW_NEXTGEN_VISUALIZER_BUTTON && (
-                        <button
-                          type="button"
-                          className={`inline-flex h-9 items-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 transition ${FOCUS_RING}`}
-                          onClick={() => setIsNativePlotOpen(true)}
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          NextGen Visualizer
-                        </button>
-                      )}
-                      {viewableArtifacts.map((artifact) => (
-                        <ViewArtifactButton
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {SHOW_NEXTGEN_VISUALIZER_BUTTON && (
+                      <button
+                        type="button"
+                        className={`inline-flex h-9 items-center gap-2 rounded-lg bg-gradient-to-r from-blue-600 to-indigo-600 px-3.5 text-xs font-semibold text-white shadow-sm hover:from-blue-700 hover:to-indigo-700 transition ${FOCUS_RING}`}
+                        onClick={() => setIsNativePlotOpen(true)}
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        NextGen Visualizer
+                      </button>
+                    )}
+                    {viewableArtifacts.map((artifact) => (
+                      <ViewArtifactButton
+                        key={`${artifact.kind}-${artifact.filename}`}
+                        label={htmlArtifactName(artifact)}
+                        title={artifact.filename}
+                        icon={<Eye className="h-3.5 w-3.5 shrink-0" />}
+                        isLoading={isViewerLoadingUrl(artifact)}
+                        onView={() => handleView(artifact)}
+                      />
+                    ))}
+                    <ViewArtifactButton
+                      label="View Details"
+                      title="Pipeline stages, run overview and called variants"
+                      icon={<BarChart3 className="h-3.5 w-3.5 shrink-0" />}
+                      isLoading={false}
+                      onView={() => setIsDetailsOpen(true)}
+                    />
+                  </div>
+                </div>
+
+                {downloadableArtifacts.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-grey-60">
+                      Generated Artifacts ({downloadableArtifacts.length})
+                    </h4>
+                    <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {downloadableArtifacts.map((artifact) => (
+                        <ArtifactRow
                           key={`${artifact.kind}-${artifact.filename}`}
-                          label={htmlArtifactName(artifact)}
-                          title={artifact.filename}
-                          icon={<Eye className="h-3.5 w-3.5 shrink-0" />}
-                          isLoading={isViewerLoadingUrl(artifact)}
-                          onView={() => handleView(artifact)}
+                          jobId={job.id}
+                          artifact={artifact}
                         />
                       ))}
                     </div>
                   </div>
-
-                  {downloadableArtifacts.length > 0 && (
-                    <div className="mt-4">
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-grey-60">
-                        Generated Artifacts ({downloadableArtifacts.length})
-                      </h4>
-                      <div className="mt-2.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {downloadableArtifacts.map((artifact) => (
-                          <ArtifactRow
-                            key={`${artifact.kind}-${artifact.filename}`}
-                            jobId={job.id}
-                            artifact={artifact}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <RunMetricsSummary
-                metrics={job.metrics}
-                pipelineId={job.pipelineId}
-                pipelineVersion={job.pipelineVersion}
-                durationS={job.durationS}
-                finishedAt={job.finishedAt}
-                runId={job.runId}
-              />
-
-              <RunVariantsTable variants={variants ?? []} />
+                )}
+              </div>
             </div>
           ))}
       </div>
@@ -1044,6 +1013,28 @@ export default function SequencingRecordDetailPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {isDetailsOpen && (
+        <RunDetailsModal
+          sampleId={job.sampleId}
+          siteName={
+            record.sourceType === "existing" || record.sourceType === "lab"
+              ? record.siteName
+              : undefined
+          }
+          onClose={() => setIsDetailsOpen(false)}
+        >
+          {stageTracker}
+          <RunMetricsSummary
+            metrics={job.metrics}
+            pipelineId={job.pipelineId}
+            pipelineVersion={job.pipelineVersion}
+            durationS={job.durationS}
+            finishedAt={job.finishedAt}
+          />
+          <RunVariantsTable variants={variants ?? []} />
+        </RunDetailsModal>
       )}
 
       {isNativePlotOpen && (

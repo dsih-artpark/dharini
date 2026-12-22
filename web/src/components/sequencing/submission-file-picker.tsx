@@ -2,12 +2,13 @@
 
 import {
   CheckCircle2,
+  FileUp,
   RotateCcw,
   TriangleAlert,
   Upload,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 /** Normalizes pipeline-supplied extensions so both `<input accept>` and our
  *  own filename check agree on a leading dot (the backend may or may not
@@ -36,6 +37,8 @@ export function formatFileSize(bytes: number): string {
  */
 export type FileUploadStatus =
   | { phase: "idle" }
+  /** Picked but not sent, e.g. while it doesn't fit its pair. */
+  | { phase: "held" }
   | { phase: "uploading"; fraction: number }
   | { phase: "done" }
   | { phase: "error"; message: string };
@@ -56,6 +59,8 @@ type SubmissionFilePickerProps = {
   disabled?: boolean;
   /** Copy shown on the empty dropzone before a file is picked, e.g. "Choose a reads file". */
   promptText?: string;
+  /** Shows a larger box with this button, e.g. "Browse R1 file". */
+  browseText?: string;
   /** Show a "this file is required" note — set after a failed submit attempt. */
   showMissingError?: boolean;
 };
@@ -80,16 +85,31 @@ export default function SubmissionFilePicker({
   onRetry,
   disabled,
   promptText = "Choose a file to upload",
+  browseText,
   showMissingError,
 }: SubmissionFilePickerProps) {
   const [rejection, setRejection] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const normalizedExts = normalizeExtensions(acceptedExtensions);
   const isUploading = uploadStatus.phase === "uploading";
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0] ?? null;
     event.target.value = ""; // so picking the same filename again after removal still fires onChange
-    if (!picked) return;
+    if (picked) pick(picked);
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setIsDragging(false);
+    const dropped = Array.from(event.dataTransfer.files);
+    if (disabled || dropped.length === 0) return;
+    if (dropped.length > 1) setRejection("Drop one file in each box.");
+    else pick(dropped[0]);
+  };
+
+  const pick = (picked: File) => {
     const matches =
       normalizedExts.length === 0 ||
       normalizedExts.some((ext) =>
@@ -128,13 +148,20 @@ export default function SubmissionFilePicker({
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <p className="text-grey-90 text-sm truncate">{file.name}</p>
+                {/* R1 and R2 names differ only near the end, so show them whole. */}
+                <p
+                  className={`text-grey-90 text-sm ${browseText ? "break-all" : "truncate"}`}
+                >
+                  {file.name}
+                </p>
                 <p className="text-grey-70 text-xs">
                   {formatFileSize(file.size)}
                 </p>
               </div>
             </div>
-            {!isUploading && (
+            {/* A pair's files are large and can turn out to be the wrong ones,
+                so they can be removed without waiting for the upload. */}
+            {(!isUploading || browseText) && (
               <button
                 type="button"
                 className="w-6 h-6 flex items-center justify-center shrink-0 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-40 disabled:opacity-60"
@@ -146,6 +173,10 @@ export default function SubmissionFilePicker({
               </button>
             )}
           </div>
+
+          {uploadStatus.phase === "held" && (
+            <p className="mt-2 text-grey-70 text-xs">Not uploaded</p>
+          )}
 
           {uploadStatus.phase === "uploading" && (
             <div className="mt-2 flex flex-col gap-1">
@@ -196,11 +227,30 @@ export default function SubmissionFilePicker({
         </div>
       ) : (
         <div
-          className={`border-2 border-dashed rounded-xl p-4 text-center bg-white ${
-            rejection || showMissingError ? "border-red-30" : "border-grey-20"
+          className={`border-2 border-dashed rounded-xl text-center ${
+            browseText ? "px-4 py-7" : "p-4"
+          } ${
+            isDragging
+              ? "border-blue-40 bg-primary-50"
+              : `${browseText ? "bg-grey-10" : "bg-white"} ${
+                  rejection || showMissingError
+                    ? "border-red-30"
+                    : "border-grey-20"
+                }`
           }`}
+          onDragOver={(event) => {
+            event.preventDefault();
+            if (!disabled) setIsDragging(true);
+          }}
+          onDragLeave={(event) => {
+            // Moving onto a child of the box isn't leaving it.
+            if (!event.currentTarget.contains(event.relatedTarget as Node))
+              setIsDragging(false);
+          }}
+          onDrop={handleDrop}
         >
           <input
+            ref={inputRef}
             type="file"
             accept={normalizedExts.join(",") || undefined}
             className="hidden"
@@ -208,18 +258,36 @@ export default function SubmissionFilePicker({
             disabled={disabled}
             onChange={handleChange}
           />
-          <label
-            htmlFor={id}
-            className={`flex flex-col items-center ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
-          >
-            <Upload className="h-6 w-6 text-grey-70" aria-hidden="true" />
-            <p className="mt-1 text-grey-70 text-sm">{promptText}</p>
-            <p className="mt-0.5 text-grey-50 text-xs">
-              {normalizedExts.length > 0
-                ? `Accepts ${normalizedExts.join(", ")}`
-                : "Any file type"}
-            </p>
-          </label>
+          {browseText ? (
+            <div className="flex flex-col items-center">
+              <FileUp className="h-8 w-8 text-blue-40" aria-hidden="true" />
+              <p className="mt-2 text-base text-grey-90">{promptText}</p>
+              <button
+                type="button"
+                className="mt-3 h-11 px-5 rounded-lg border border-grey-20 bg-white text-grey-90 text-base font-semibold hover:bg-grey-10 disabled:opacity-60 disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-40"
+                onClick={() => inputRef.current?.click()}
+                disabled={disabled}
+              >
+                {browseText}
+              </button>
+              <p className="mt-3 text-sm text-grey-70">
+                {normalizedExts.join(" · ")}
+              </p>
+            </div>
+          ) : (
+            <label
+              htmlFor={id}
+              className={`flex flex-col items-center ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
+            >
+              <Upload className="h-6 w-6 text-grey-70" aria-hidden="true" />
+              <p className="mt-1 text-grey-70 text-sm">{promptText}</p>
+              <p className="mt-0.5 text-grey-50 text-xs">
+                {normalizedExts.length > 0
+                  ? `Accepts ${normalizedExts.join(", ")}`
+                  : "Any file type"}
+              </p>
+            </label>
+          )}
         </div>
       )}
       {rejection && <p className="text-red-30 text-xs">{rejection}</p>}

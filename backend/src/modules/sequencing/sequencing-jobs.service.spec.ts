@@ -1,4 +1,9 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { In } from 'typeorm';
 
 import { SequencingJobsService } from './sequencing-jobs.service';
 import {
@@ -22,7 +27,7 @@ function labDto(
   overrides: Partial<SubmitSequencingJobDto> = {},
 ): SubmitSequencingJobDto {
   return {
-    sourceType: SourceType.LAB,
+    sourceType: SourceType.EXISTING,
     labTestId: '44444444-4444-4444-8444-444444444444',
     fileFormat: 'FASTA',
     libraryType: 'Single End',
@@ -46,7 +51,14 @@ describe('SequencingJobsService.submitJob', () => {
     where: jest.Mock;
     getRawOne: jest.Mock;
   };
-  let jobRepo: { create: jest.Mock; save: jest.Mock; findOne: jest.Mock };
+  let jobRepo: {
+    create: jest.Mock;
+    save: jest.Mock;
+    findOne: jest.Mock;
+    createQueryBuilder: jest.Mock;
+  };
+  // Runs the "already ran?" lookup finds; none unless a test adds one.
+  let earlierRuns: any[];
   let variantRepo: { find: jest.Mock };
   let labSamplesService: { findById: jest.Mock };
   let ncbiService: { fetchSummary: jest.Mock; downloadFastaContent: jest.Mock };
@@ -64,6 +76,7 @@ describe('SequencingJobsService.submitJob', () => {
   };
   let configService: { getOrThrow: jest.Mock };
   let projectRepo: { find: jest.Mock };
+  let regionRepo: { findOne: jest.Mock };
   let tenantScope: {
     forUser: jest.Mock;
     canReachProject: jest.Mock;
@@ -84,10 +97,17 @@ describe('SequencingJobsService.submitJob', () => {
       ),
       createQueryBuilder: jest.fn(() => seqIdQuery),
     };
+    earlierRuns = [];
+    const runQuery: Record<string, jest.Mock> = {
+      getMany: jest.fn(async () => earlierRuns),
+    };
+    for (const step of ['innerJoin', 'select', 'where', 'andWhere', 'orderBy'])
+      runQuery[step] = jest.fn(() => runQuery);
     jobRepo = {
       create: jest.fn((x) => ({ ...x }) as SequencingJob),
       save: jest.fn(async (x) => ({ id: 'job-1', ...x }) as SequencingJob),
       findOne: jest.fn(),
+      createQueryBuilder: jest.fn(() => runQuery),
     };
     variantRepo = { find: jest.fn(async () => []) };
     labSamplesService = {
@@ -171,6 +191,25 @@ describe('SequencingJobsService.submitJob', () => {
           : undefined,
       ),
     };
+    // Two regions, as GET /regions lists them: Pune is in Maharashtra.
+    const maharashtra = { id: 'state_27', name: 'Maharashtra' };
+    const regions = [
+      { ...maharashtra, regionType: 'state' },
+      {
+        id: 'district_490',
+        name: 'Pune',
+        regionType: 'district',
+        parentRegion: maharashtra,
+      },
+    ];
+    regionRepo = {
+      findOne: jest.fn(
+        async ({ where }: { where: { id: string; regionType: string } }) =>
+          regions.find(
+            (r) => r.id === where.id && r.regionType === where.regionType,
+          ) ?? null,
+      ),
+    };
 
     service = new SequencingJobsService(
       submissionRepo as any,
@@ -183,6 +222,7 @@ describe('SequencingJobsService.submitJob', () => {
       uploadsService as any,
       pipelineApi as any,
       configService as any,
+      regionRepo as any,
     );
   });
 
@@ -214,6 +254,148 @@ describe('SequencingJobsService.submitJob', () => {
       const result = await service.submitJob(ACTING_USER, labDto());
       expect(result.status).toBe(JobStatus.SUBMITTED);
       expect(pipelineApi.submitRun).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('source type', () => {
+    const savedAs = async (dto: SubmitSequencingJobDto) => {
+      await service.submitJob(ACTING_USER, dto);
+      return submissionRepo.save.mock.calls.at(-1)?.[0].sourceType;
+    };
+
+    it('is saved as existing or new, also when a page still sends the old names', async () => {
+      const newDto = (sourceType: SourceType) =>
+        labDto({ sourceType, labTestId: undefined, manualSampleBarcode: 'N1' });
+      expect(await savedAs(labDto())).toBe('existing');
+      expect(await savedAs(labDto({ sourceType: SourceType.LAB }))).toBe(
+        'existing',
+      );
+      expect(await savedAs(newDto(SourceType.NEW))).toBe('new');
+      expect(await savedAs(newDto(SourceType.MANUAL))).toBe('new');
+    });
+
+    it('stays ncbi for an NCBI record', async () => {
+      expect(
+        await savedAs(
+          labDto({
+            sourceType: SourceType.NCBI,
+            ncbiAccession: 'NC_000001',
+            inputKey: null,
+          }),
+        ),
+      ).toBe('ncbi');
+    });
+  });
+
+  describe('a sample that already ran', () => {
+    const LAB_ID = '44444444-4444-4444-8444-444444444444';
+    const earlier = (
+      submission: Partial<SequencingSubmission>,
+      status = JobStatus.COMPLETED,
+    ) => ({ status, createdAt: new Date('2026-12-01'), submission });
+    const newSample = (manualSampleBarcode: string) =>
+      labDto({
+        sourceType: SourceType.NEW as any,
+        labTestId: undefined,
+        manualSampleBarcode,
+        projectId: 'PHJOLL',
+      });
+    const refuses = async (dto: SubmitSequencingJobDto, message: RegExp) => {
+      const submit = service.submitJob(ACTING_USER, dto);
+      await expect(submit).rejects.toBeInstanceOf(ConflictException);
+      await expect(submit).rejects.toThrow(message);
+      expect(submissionRepo.save).not.toHaveBeenCalled();
+      expect(pipelineApi.submitRun).not.toHaveBeenCalled();
+    };
+
+    it('refuses a platform sample, a new sample and an NCBI record', async () => {
+      earlierRuns = [
+        earlier({ sourceType: SourceType.LAB, labTestId: LAB_ID }),
+        earlier({ sourceType: SourceType.MANUAL, sampleBarcode: 'pc_01 ' }),
+        earlier({ sourceType: SourceType.NCBI, ncbiAccession: 'NC_000001.1' }),
+      ];
+      await refuses(labDto({ projectId: 'PHJOLL' }), /already been analysed/);
+      await refuses(newSample('PC_01'), /PC_01 has already been analysed/);
+      await refuses(
+        labDto({
+          sourceType: SourceType.NCBI as any,
+          ncbiAccession: 'nc_000001',
+          inputKey: null,
+          projectId: 'PHJOLL',
+        }),
+        /already been analysed/,
+      );
+    });
+
+    it('says when the earlier run is still going', async () => {
+      earlierRuns = [
+        earlier(
+          { sourceType: SourceType.MANUAL, sampleBarcode: 'pc_01' },
+          JobStatus.PROCESSING,
+        ),
+      ];
+      await refuses(newSample('pc_01'), /already queued or running/);
+    });
+
+    it('treats a platform sample run earlier as a new sample as the same one', async () => {
+      earlierRuns = [
+        earlier({ sourceType: SourceType.MANUAL, sampleBarcode: 'barcode-1' }),
+      ];
+      await refuses(labDto({ projectId: 'PHJOLL' }), /BARCODE-1 has already/);
+    });
+
+    it('keeps two platform samples apart when only capitals differ', async () => {
+      earlierRuns = [
+        earlier({
+          sourceType: SourceType.LAB,
+          labTestId: 'another-sample',
+          sampleBarcode: 'barcode-1',
+        }),
+      ];
+      await service.submitJob(ACTING_USER, labDto({ projectId: 'PHJOLL' }));
+      expect(pipelineApi.submitRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let "Retry run" repeat a sample that has run since', async () => {
+      const submission = {
+        id: 'sub-1',
+        submittedBy: USER_ID,
+        projectId: 'PHJOLL',
+        sourceType: SourceType.MANUAL,
+        sampleBarcode: 'pc_01',
+        filePathR1: OWNED_KEY,
+      };
+      jobRepo.findOne.mockResolvedValue({
+        id: 'job-1',
+        status: JobStatus.FAILED,
+        pipelineId: 'ont-lsdv',
+        submission,
+      });
+      const ctx = {
+        userId: USER_ID,
+        projectIds: ['PHJOLL'],
+        unrestricted: false,
+        ownerFallback: true,
+      };
+      earlierRuns = [earlier(submission as any)];
+      await expect(service.retryJob(ctx, 'job-1')).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(jobRepo.save).not.toHaveBeenCalled();
+
+      earlierRuns = [];
+      await service.retryJob(ctx, 'job-1');
+      expect(pipelineApi.submitRun).toHaveBeenCalledTimes(1);
+    });
+
+    it('answers only for a project the caller can reach', async () => {
+      tenantScope.assertCanReachProject.mockRejectedValueOnce(
+        new NotFoundException(),
+      );
+      await expect(
+        service.findExistingRunsForUser(ACTING_USER, 'OTHER', 'ont-lsdv', []),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(jobRepo.createQueryBuilder).not.toHaveBeenCalled();
     });
   });
 
@@ -416,7 +598,7 @@ describe('SequencingJobsService.submitJob', () => {
         labDto({
           fileFormat: undefined,
           inputFilename: 'reads.fastq.gz',
-        } as any),
+        }),
       );
 
       const savedSubmission = submissionRepo.create.mock.calls[0][0];
@@ -432,7 +614,7 @@ describe('SequencingJobsService.submitJob', () => {
         labDto({
           fileFormat: 'FASTA' as any,
           inputFilename: 'reads.fastq',
-        } as any),
+        }),
       );
 
       const savedSubmission = submissionRepo.create.mock.calls[0][0];
@@ -572,6 +754,124 @@ describe('SequencingJobsService.submitJob', () => {
       expect(submittedPayload.params).toBeUndefined();
     });
   });
+
+  // A new sample's place and date are kept where an NCBI record keeps its
+  // own, in NCBI's own text style, so Population analysis reads both alike.
+  describe('new sample place and date', () => {
+    const manualDto = (extra: Partial<SubmitSequencingJobDto> = {}) =>
+      ({
+        sourceType: SourceType.MANUAL,
+        manualSampleBarcode: 'NEW-1',
+        pipelineId: 'snippy-fasta',
+        inputKey: OWNED_KEY,
+        ...extra,
+      }) as SubmitSequencingJobDto;
+    const saved = () => submissionRepo.save.mock.calls[0][0];
+
+    it('saves the district, its state and the point as NCBI-style text, and the date', async () => {
+      await service.submitJob(
+        ACTING_USER,
+        manualDto({
+          manualStateId: 'state_27',
+          manualDistrictId: 'district_490',
+          manualLatitude: 18.5204,
+          manualLongitude: 73.8567,
+          manualCollectionDate: '2024-05-01',
+        }),
+      );
+
+      expect(saved()).toMatchObject({
+        ncbiGeoLocName: 'India: Pune, Maharashtra, 18.5204 N 73.8567 E',
+        ncbiCollectionDate: '2024-05-01',
+      });
+    });
+
+    it('takes the state from the district when only the district is sent', async () => {
+      await service.submitJob(
+        ACTING_USER,
+        manualDto({ manualDistrictId: 'district_490' }),
+      );
+
+      expect(saved().ncbiGeoLocName).toBe('India: Pune, Maharashtra');
+    });
+
+    it('saves a state on its own', async () => {
+      await service.submitJob(
+        ACTING_USER,
+        manualDto({ manualStateId: 'state_27' }),
+      );
+
+      expect(saved().ncbiGeoLocName).toBe('India: Maharashtra');
+    });
+
+    it('saves nothing when no place or date is sent', async () => {
+      await service.submitJob(ACTING_USER, manualDto());
+
+      expect(saved()).toMatchObject({
+        ncbiGeoLocName: null,
+        ncbiCollectionDate: null,
+      });
+    });
+
+    it.each([
+      [
+        'a district outside the chosen state',
+        { manualStateId: 'state_99', manualDistrictId: 'district_490' },
+      ],
+      ['an unknown district', { manualDistrictId: 'district_1' }],
+      ['a state id sent as the district', { manualDistrictId: 'state_27' }],
+      ['an unknown state', { manualStateId: 'state_99' }],
+      ['one coordinate without the other', { manualLatitude: 18.5 }],
+    ])('refuses %s before saving or submitting', async (_, extra) => {
+      await expect(
+        service.submitJob(ACTING_USER, manualDto(extra)),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(submissionRepo.save).not.toHaveBeenCalled();
+      expect(pipelineApi.submitRun).not.toHaveBeenCalled();
+    });
+
+    it("saves a lab sample's place and date as edited for this run", async () => {
+      await service.submitJob(
+        ACTING_USER,
+        labDto({
+          manualDistrictId: 'district_490',
+          manualCollectionDate: '2024-05-01',
+        }),
+      );
+
+      expect(saved()).toMatchObject({
+        labTestId: expect.any(String),
+        ncbiGeoLocName: 'India: Pune, Maharashtra',
+        ncbiCollectionDate: '2024-05-01',
+      });
+    });
+
+    it('saves nothing extra for a lab sample that was not edited', async () => {
+      await service.submitJob(ACTING_USER, labDto());
+
+      expect(saved()).toMatchObject({
+        ncbiGeoLocName: null,
+        ncbiCollectionDate: null,
+      });
+      expect(regionRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it("refuses a lab sample's edited district outside its edited state", async () => {
+      await expect(
+        service.submitJob(
+          ACTING_USER,
+          labDto({
+            manualStateId: 'state_99',
+            manualDistrictId: 'district_490',
+          }),
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(submissionRepo.save).not.toHaveBeenCalled();
+      expect(pipelineApi.submitRun).not.toHaveBeenCalled();
+    });
+  });
 });
 
 // Sequencing results are genomic data: every read is scoped to the submitter
@@ -621,6 +921,7 @@ describe('SequencingJobsService read endpoints', () => {
       uploadsService as any,
       pipelineApi as any,
       { getOrThrow: () => 'https://dharini.example/webhook' } as any,
+      {} as any,
     );
   });
 
@@ -932,6 +1233,7 @@ describe('SequencingJobsService tenancy', () => {
       {} as any,
       {} as any,
       { getOrThrow: () => 'https://dharini.example/webhook' } as any,
+      {} as any,
     );
     return { service, tenantScope, projectRepo };
   };
@@ -998,6 +1300,23 @@ describe('SequencingJobsService tenancy', () => {
 
     const visible = await service.findAllSubmissions(ctx);
     expect(visible.map((s) => s.seqId)).toEqual(['SEQ-B']);
+  });
+
+  it('lists only the projects whose runs the caller can see', async () => {
+    const { service, projectRepo } = makeService({
+      projectIds: ['PROJ-A', 'PROJ-B'],
+      projectsInWorkspace: ['PROJ-B', 'PROJ-OTHER'],
+      submissions: [],
+    });
+    const ctx = await service.accessContext(
+      { id: 'user-1', roles: [] },
+      'ws-1',
+    );
+    await service.findAccessibleProjects(ctx);
+
+    expect(projectRepo.find).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: { id: In(['PROJ-B']) } }),
+    );
   });
 
   it('suspends the owner fallback under a workspace filter, so the switcher actually narrows', async () => {

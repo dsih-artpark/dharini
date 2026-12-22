@@ -125,6 +125,37 @@ describe('PopulationAnalysisService.listRuns', () => {
     });
   });
 
+  it.each(['new', 'manual'])(
+    "places a new sample (saved as %s) from the place and date saved for it, like an NCBI record's",
+    async (sourceType) => {
+      const manual = submission('m', {
+        sourceType,
+        sampleBarcode: 'NEW-1',
+        ncbiAccession: null,
+        ncbiGeoLocName: 'India: Pune, Maharashtra, 18.5204 N 73.8567 E',
+        ncbiCollectionDate: '2024-05-01',
+      });
+      const { service } = setup({
+        jobs: [job('m1', manual)],
+        counts: { m1: 3 },
+      });
+      const [run] = await service.listRuns(ctx);
+      expect(run.place).toMatchObject({
+        precision: 'district',
+        stateName: 'Maharashtra',
+        districtName: 'Pune',
+        locality: '18.5204 N 73.8567 E',
+      });
+      expect(run).toMatchObject({
+        source: 'manual',
+        label: 'NEW-1',
+        sampleKey: 'manual:new-1',
+        collectionDate: '2024-05-01',
+        blockedReason: null,
+      });
+    },
+  );
+
   it('cannot place an NCBI sample while the regions table is empty', async () => {
     const { service } = setup({
       jobs: [job('a1', submission('a'))],
@@ -144,16 +175,33 @@ describe('PopulationAnalysisService.listRuns', () => {
         job('none', submission('n')),
         // No count from the pipeline and no rows: nothing to compare.
         job('unknown', submission('u'), { metrics: null }),
+        // A new sample with nothing saved, e.g. one run before it was kept.
         job(
           'manual',
-          submission('m', { sourceType: 'manual', sampleBarcode: 'X1' }),
+          submission('m', {
+            sourceType: 'manual',
+            sampleBarcode: 'X1',
+            ncbiAccession: null,
+            ncbiGeoLocName: null,
+            ncbiCollectionDate: null,
+          }),
+        ),
+        // A date but no place: placing it is what's missing.
+        job(
+          'manualDate',
+          submission('md', {
+            sourceType: 'manual',
+            sampleBarcode: 'X2',
+            ncbiAccession: null,
+            ncbiGeoLocName: null,
+          }),
         ),
         job('india', submission('i', { ncbiGeoLocName: 'India' })),
         job('zero', submission('z'), { metrics: { variant_count: 0 } }),
         // No count from the pipeline, but rows arrived: nothing says it's short.
         job('rows', submission('r'), { metrics: null }),
       ],
-      counts: { cut: 3, manual: 3, india: 3, rows: 3 },
+      counts: { cut: 3, manual: 3, manualDate: 3, india: 3, rows: 3 },
     });
     const reasons = Object.fromEntries(
       (await service.listRuns(ctx)).map((r) => [r.jobId, r.blockedReason]),
@@ -163,6 +211,7 @@ describe('PopulationAnalysisService.listRuns', () => {
       none: 'variants_not_received',
       unknown: 'variants_not_received',
       manual: 'details_missing',
+      manualDate: 'place_missing',
       india: 'place_missing',
       // A run that really called no variants is still comparable.
       zero: null,
@@ -170,49 +219,100 @@ describe('PopulationAnalysisService.listRuns', () => {
     });
   });
 
-  it('places a lab sample at its GPS point, with district, state and date', async () => {
-    const lab = submission('l', {
+  const labRun = (extra: Sub = {}) =>
+    submission('l', {
       sourceType: 'lab',
       labTestId: 'sample-1',
       sampleBarcode: 'BC-1',
       ncbiAccession: null,
+      // Nothing edited for the run: the platform sample's values are used.
+      ncbiGeoLocName: null,
+      ncbiCollectionDate: null,
+      ...extra,
     });
-    const { service } = setup({
-      jobs: [job('l1', lab)],
-      counts: { l1: 3 },
-      labRows: [
-        {
-          sampleId: 'sample-1',
-          collectionDate: '2024-02-01',
+  const labRow = {
+    sampleId: 'sample-1',
+    collectionDate: '2024-02-01',
+    lat: 18.5,
+    lng: 73.8,
+    siteName: 'Farm A',
+    village: null,
+    r1Type: 'district',
+    r1Lgd: '490',
+    r2Type: 'state',
+    r2Lgd: '27',
+    r3Type: 'country',
+    r3Lgd: null,
+  };
+
+  it.each(['existing', 'lab'])(
+    'places a platform sample (saved as %s) at its GPS point, with district, state and date',
+    async (sourceType) => {
+      const { service } = setup({
+        jobs: [job('l1', labRun({ sourceType }))],
+        counts: { l1: 3 },
+        labRows: [labRow],
+      });
+      const [run] = await service.listRuns(ctx);
+      expect(run).toMatchObject({
+        source: 'lab',
+        label: 'BC-1',
+        sampleKey: 'lab:sample-1',
+        collectionDate: '2024-02-01',
+        blockedReason: null,
+        place: {
+          precision: 'gps',
           lat: 18.5,
           lng: 73.8,
-          siteName: 'Farm A',
-          village: null,
-          r1Type: 'district',
-          r1Lgd: '490',
-          r2Type: 'state',
-          r2Lgd: '27',
-          r3Type: 'country',
-          r3Lgd: null,
+          districtLgd: '490',
+          districtName: 'Pune',
+          stateLgd: '27',
+          locality: 'Farm A',
         },
+      });
+    },
+  );
+
+  it("uses a lab sample's place and date as edited for the run", async () => {
+    const { service } = setup({
+      jobs: [
+        job(
+          'l1',
+          labRun({
+            ncbiGeoLocName: 'India: Ahmednagar, Maharashtra',
+            ncbiCollectionDate: '2024-03-15',
+          }),
+        ),
       ],
+      counts: { l1: 3 },
+      labRows: [labRow],
     });
     const [run] = await service.listRuns(ctx);
     expect(run).toMatchObject({
       source: 'lab',
-      label: 'BC-1',
       sampleKey: 'lab:sample-1',
-      collectionDate: '2024-02-01',
+      collectionDate: '2024-03-15',
       blockedReason: null,
       place: {
-        precision: 'gps',
-        lat: 18.5,
-        lng: 73.8,
-        districtLgd: '490',
-        districtName: 'Pune',
+        precision: 'district',
+        lat: null,
+        lng: null,
+        districtName: 'Ahilyanagar',
         stateLgd: '27',
-        locality: 'Farm A',
       },
+    });
+  });
+
+  it("keeps a lab sample's own place when the edited one can't be placed", async () => {
+    const { service } = setup({
+      jobs: [job('l1', labRun({ ncbiGeoLocName: 'India: 18.6 N 73.9 E' }))],
+      counts: { l1: 3 },
+      labRows: [labRow],
+    });
+    const [run] = await service.listRuns(ctx);
+    expect(run).toMatchObject({
+      collectionDate: '2024-02-01',
+      place: { precision: 'gps', lat: 18.5, districtName: 'Pune' },
     });
   });
 });

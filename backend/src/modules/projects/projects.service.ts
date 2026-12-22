@@ -421,10 +421,24 @@ export class ProjectsService {
         projects: { id: projectId },
       };
     } else if (user.team?.id) {
-      // Check if the user is an admin
+      // Only the caller's own teams in this project. `user.team` is the team
+      // they were created with and may belong to another project, so the
+      // teams of their active roles on this project count too (as in
+      // sites/site-collectors.ts#projectTeamIdOf).
+      const callerTeamIds = [
+        user.team.id,
+        ...(user.roles ?? [])
+          .filter(
+            (userRole) =>
+              userRole.status === StatusType.ACTIVE &&
+              userRole.project === projectId &&
+              !!userRole.team,
+          )
+          .map((userRole) => userRole.team),
+      ];
       whereCondition = {
         projects: { id: projectId },
-        id: user.team.id, // Only get the team of the collector-admin or collector
+        id: In(callerTeamIds),
       };
     } else {
       // No singular team (e.g. workspace-admin, whose access comes via a

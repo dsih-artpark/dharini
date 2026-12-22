@@ -1,6 +1,9 @@
 export type SequencingRecordStatus =
   "completed" | "in_progress" | "queued" | "failed" | "cancelled";
-export type SourceType = "lab" | "ncbi" | "manual";
+/** How a run's sample is saved: on the platform already, new, or from NCBI. */
+export type SourceType = "existing" | "new" | "ncbi";
+/** Older runs keep the names used before: "lab" (existing) and "manual" (new). */
+export type SavedSourceType = SourceType | "lab" | "manual";
 
 /**
  * The pipeline's status vocabulary, emitted by GET /sequencing/jobs/:id/progress
@@ -59,6 +62,15 @@ export interface PipelineExtraInput {
   when: Record<string, string | number | boolean>;
 }
 
+export interface PipelineSampleMetadataField {
+  /** e.g. "state". For a "select" field it also names the list that fills the dropdown. */
+  key: string;
+  label: string;
+  /** The control to render ("select", "date", "number"), not a storage type. */
+  type: string;
+  required: boolean;
+}
+
 export interface SequencingPipeline {
   id: string;
   version: string;
@@ -69,6 +81,12 @@ export interface SequencingPipeline {
   paramsSchema: JsonSchema;
   acceptedExtensions: string[];
   extraInputs: PipelineExtraInput[];
+  /** What to ask about the sample itself. The pipeline never reads the answers. */
+  sampleMetadata: { fields: PipelineSampleMetadataField[] };
+  /** Whether one submission may hold several samples. Each sample is still its own run. */
+  supportsBatch: boolean;
+  /** Samples per submission while supportsBatch is true; 0 otherwise. */
+  maxBatchSize: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,6 +113,13 @@ export interface SubmitSequencingJobPayload {
   ncbiAccession?: string;
   manualSampleBarcode?: string;
   manualSiteName?: string;
+  /** A new sample's place and date, each sent only when filled in. Region ids from /regions. */
+  manualStateId?: string;
+  manualDistrictId?: string;
+  manualLatitude?: number;
+  manualLongitude?: number;
+  /** YYYY-MM-DD. */
+  manualCollectionDate?: string;
   projectId?: string;
   pipelineId: string;
   inputKey: string | null;
@@ -122,6 +147,7 @@ export interface SubmitSequencingJobResponse {
  */
 export interface SubmittedSequenceJob {
   sampleId: string;
+  sourceType: SourceType;
   fileNames: string[];
   pipelineId: string;
   pipelineLabel: string;
@@ -265,15 +291,20 @@ export interface SequencingProcessingJob {
   finishedAt: string | null;
 }
 
+/** A project the records list can be filtered by. */
+export type SequencingProject = { id: string; name: string };
+
 export interface SequencingRecord {
   id: string;
+  /** Null for the moment between submitting a run and the next refetch. */
+  projectId: string | null;
   sampleId: string;
+  sourceType: SavedSourceType;
   siteName: string;
   submissionDate: string;
   createdAt: string;
   status: SequencingRecordStatus;
   fileFormat: string;
-  sequencingMethod: string;
   /** Which pipeline ran this record's job, e.g. pipelineId "ont-lsdv", pipelineVersion "1.2". Null until a job exists. */
   pipelineId: string | null;
   pipelineVersion: string | null;
@@ -284,8 +315,9 @@ export interface SequencingRecord {
 
 export interface SequencingSubmission {
   id: string;
+  projectId: string | null;
   seqId: string;
-  sourceType: "lab" | "ncbi" | "manual";
+  sourceType: SavedSourceType;
   sampleBarcode: string;
   siteName: string;
   diseaseName?: string;
@@ -301,3 +333,16 @@ export interface SequencingSubmission {
   createdAt: string;
   updatedAt: string;
 }
+
+/** A sample about to be run, as the server recognises it. */
+export type RunSample = {
+  sourceType: SourceType;
+  sampleId: string;
+  labTestId?: string;
+};
+
+/** The run a sample already has in the project with the same pipeline. */
+export type ExistingRun = {
+  status: "submitted" | "processing" | "completed";
+  submittedAt: string;
+};

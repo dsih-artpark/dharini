@@ -199,11 +199,22 @@ export type LabSample = {
   barcode: string; // sample.barcode or sampleCode
   sampleCode: string | null; // sample.sampleCode
   siteName: string; // sample.site.name
-  collectedAt: string; // sample.collectedAt or collectionTime
+  collectedAt: string | null; // sample.collectedAt or collectionTime
   diseaseName: string; // diseases[].name joined
-  suggestedFileFormat: string; // "FASTQ"
-  suggestedLibraryType: string; // "Paired End"
-  suggestedMethod: string; // "WGS"
+  // Where the sample's site is; null when the site has no such detail.
+  stateName?: string | null;
+  districtName?: string | null;
+  stateId?: string | null;
+  districtId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+};
+
+/** An ID that belongs to a sample of the project it was checked against. */
+export type LabSampleMatch = {
+  sampleId: string; // the ID as it was asked for
+  barcode: string;
+  sample: LabSample | null; // null when it has no test report
 };
 
 /**

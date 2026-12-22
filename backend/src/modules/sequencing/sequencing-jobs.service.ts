@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -8,8 +9,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
+  isExistingSample,
+  isNewSample,
   SequencingSubmission,
   SourceType,
   SubmissionStatus,
@@ -17,8 +20,11 @@ import {
 import { SequencingJob, JobStatus } from '../../entities/sequencing-job.entity';
 import { PipelineVariant } from '../../entities/pipeline-variant.entity';
 import { Project } from '../../entities/project.entity';
+import { Region } from '../../entities/region.entity';
+import { RegionType } from '../../common/enums/region.enum';
 import { TenantScopeService } from '../../common/authorization/tenant-scope.service';
 import { SubmitSequencingJobDto } from './dto/submit-sequencing-job.dto';
+import { RunSampleDto } from './dto/existing-runs.dto';
 import { LabSamplesSearchService } from './lab-samples-search.service';
 import { NcbiService } from './ncbi.service';
 import { SequencingUploadsService } from './sequencing-uploads.service';
@@ -31,6 +37,7 @@ import {
 } from './pipeline/pipeline-api.types';
 import { withSampleNameParam } from './pipeline/sample-name-param.util';
 import { deriveFileFormat } from './sequencing-field-derivation.util';
+import { manualPlaceText } from './manual-sample-place.util';
 
 export interface SubmitJobResult {
   submissionId: string;
@@ -99,6 +106,12 @@ export interface SequencingAccessContext {
   ownerFallback: boolean;
 }
 
+/** An earlier run that stops the same sample from being run again. */
+export interface ExistingRun {
+  status: JobStatus;
+  submittedAt: Date;
+}
+
 export interface JobArtifactResult {
   kind: string;
   label: string;
@@ -115,6 +128,24 @@ const LOCAL_STATUS_AS_RUN_STATUS: Record<JobStatus, string> = {
   [JobStatus.FAILED]: 'FAILED',
   [JobStatus.CANCELLED]: 'CANCELLED',
 };
+
+/** A sample with one of these is not run again; failed and cancelled ones may be. */
+const STATUSES_THAT_BLOCK_A_RERUN = [
+  JobStatus.SUBMITTED,
+  JobStatus.PROCESSING,
+  JobStatus.COMPLETED,
+];
+
+/**
+ * A run the pipeline never confirmed (its reply was lost) has no run id, and
+ * nothing ever moves it on from "submitted". After this long it no longer
+ * counts, or its sample could never be run.
+ */
+const UNCONFIRMED_RUN_COUNTS_FOR_MS = 60 * 60 * 1000;
+
+/** "PP488434.1" and "pp488434" are the same NCBI record. */
+const accessionKey = (accession: string) =>
+  accession.trim().toUpperCase().split('.')[0];
 
 /** Pipeline statuses after which a run does not change again. */
 const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
@@ -154,6 +185,8 @@ export class SequencingJobsService {
     private uploadsService: SequencingUploadsService,
     private pipelineApi: PipelineApiService,
     private configService: ConfigService,
+    @InjectRepository(Region)
+    private regionRepo: Repository<Region>,
   ) {
     this.callbackUrl = this.configService.getOrThrow<string>(
       'PIPELINE_CALLBACK_URL',
@@ -208,6 +241,10 @@ export class SequencingJobsService {
     if (projectId) {
       await this.tenantScope.assertCanReachProject(user, projectId, 'project');
     }
+    await this.assertNotAlreadyRun(projectId, dto.pipelineId, {
+      ...resolved.submissionFields,
+      sourceType: dto.sourceType,
+    });
 
     // Best-effort and cached (findPipelineSafe never throws): null when the
     // catalog is unreachable, and the submission still goes through.
@@ -232,7 +269,7 @@ export class SequencingJobsService {
     const submission = await this.submissionRepo.save(
       this.submissionRepo.create({
         seqId,
-        sourceType: dto.sourceType,
+        sourceType: this.currentSourceType(dto.sourceType),
         ...resolved.submissionFields,
         fileFormat: derived.fileFormat,
         libraryType: derived.libraryType,
@@ -322,6 +359,129 @@ export class SequencingJobsService {
     }
   }
 
+  /** `findExistingRuns` for a caller who still has to be allowed the project. */
+  async findExistingRunsForUser(
+    user: any,
+    projectId: string,
+    pipelineId: string,
+    samples: RunSampleDto[],
+  ): Promise<(ExistingRun | null)[]> {
+    await this.tenantScope.assertCanReachProject(user, projectId, 'project');
+    return this.findExistingRuns(projectId, pipelineId, samples);
+  }
+
+  /**
+   * For each sample, in order: the run it already has in this project with this
+   * pipeline, or null when it may be run. A platform sample is recognised by
+   * its own record, an NCBI record by its accession, and a new sample by its
+   * ID. A platform sample and a new sample with the same ID are the same
+   * sample: one is run as "new" while it has no test report.
+   */
+  private async findExistingRuns(
+    projectId: string,
+    pipelineId: string,
+    samples: RunSampleDto[],
+  ): Promise<(ExistingRun | null)[]> {
+    const idKey = (id: string | null) => (id ?? '').trim().toLowerCase();
+    const isNcbi = (s: { sourceType: SourceType }) =>
+      s.sourceType === SourceType.NCBI;
+
+    const jobs = await this.jobRepo
+      .createQueryBuilder('job')
+      .innerJoin('job.submission', 'submission')
+      // Not the whole job: its VCF columns can be megabytes.
+      .select([
+        'job.id',
+        'job.status',
+        'job.createdAt',
+        'submission.id',
+        'submission.sourceType',
+        'submission.labTestId',
+        'submission.sampleBarcode',
+        'submission.ncbiAccession',
+      ])
+      .where('submission.projectId = :projectId', { projectId })
+      .andWhere('job.pipelineId = :pipelineId', { pipelineId })
+      .andWhere('job.status IN (:...statuses)', {
+        statuses: STATUSES_THAT_BLOCK_A_RERUN,
+      })
+      .andWhere(
+        '(job.runId IS NOT NULL OR job.status = :completed OR job.createdAt > :since)',
+        {
+          completed: JobStatus.COMPLETED,
+          since: new Date(Date.now() - UNCONFIRMED_RUN_COUNTS_FOR_MS),
+        },
+      )
+      .andWhere(
+        `(submission.labTestId = ANY(CAST(:labTestIds AS uuid[]))
+          OR (submission.sourceType <> :ncbi AND LOWER(TRIM(submission.sampleBarcode)) = ANY(:ids))
+          OR (submission.sourceType = :ncbi AND UPPER(SPLIT_PART(submission.ncbiAccession, '.', 1)) = ANY(:accessions)))`,
+        {
+          ncbi: SourceType.NCBI,
+          labTestIds: samples.flatMap((s) =>
+            isExistingSample(s.sourceType) && s.labTestId ? [s.labTestId] : [],
+          ),
+          ids: samples.flatMap((s) => (isNcbi(s) ? [] : [idKey(s.sampleId)])),
+          accessions: samples.flatMap((s) =>
+            isNcbi(s) ? [accessionKey(s.sampleId)] : [],
+          ),
+        },
+      )
+      .orderBy('job.createdAt', 'DESC')
+      .getMany();
+
+    return samples.map((sample) => {
+      const run = jobs.find(({ submission }) => {
+        if (isNcbi(sample) || isNcbi(submission))
+          return (
+            isNcbi(sample) &&
+            isNcbi(submission) &&
+            accessionKey(submission.ncbiAccession ?? '') ===
+              accessionKey(sample.sampleId)
+          );
+        // Two platform samples can have IDs that differ only in capitals.
+        if (
+          isExistingSample(sample.sourceType) &&
+          isExistingSample(submission.sourceType)
+        )
+          return submission.labTestId === sample.labTestId;
+        return idKey(submission.sampleBarcode) === idKey(sample.sampleId);
+      });
+      return run ? { status: run.status, submittedAt: run.createdAt } : null;
+    });
+  }
+
+  /** Refuses a second run of a sample. A run without a project has nothing to repeat. */
+  private async assertNotAlreadyRun(
+    projectId: string | null,
+    pipelineId: string | null,
+    submission: Partial<SequencingSubmission>,
+  ): Promise<void> {
+    const sampleId = submission.ncbiAccession ?? submission.sampleBarcode;
+    if (!projectId || !pipelineId || !sampleId || !submission.sourceType)
+      return;
+    const [run] = await this.findExistingRuns(projectId, pipelineId, [
+      {
+        sourceType: submission.sourceType,
+        sampleId,
+        labTestId: submission.labTestId,
+      },
+    ]);
+    if (!run) return;
+    throw new ConflictException(
+      run.status === JobStatus.COMPLETED
+        ? `${sampleId} has already been analysed with this pipeline in this project, so it can't be run again.`
+        : `${sampleId} is already queued or running with this pipeline in this project, so it can't be run again.`,
+    );
+  }
+
+  /** New rows never get the old names (see SourceType). */
+  private currentSourceType(sourceType: SourceType): SourceType {
+    if (isExistingSample(sourceType)) return SourceType.EXISTING;
+    if (isNewSample(sourceType)) return SourceType.NEW;
+    return sourceType;
+  }
+
   private toSubmitError(error: any): Error {
     if (error instanceof PipelineValidationError) {
       return new BadRequestException(error.message);
@@ -345,7 +505,7 @@ export class SequencingJobsService {
     inputFilename?: string;
     submissionFields: Partial<SequencingSubmission>;
   }> {
-    if (dto.sourceType === SourceType.LAB) {
+    if (isExistingSample(dto.sourceType)) {
       if (!dto.labTestId) {
         throw new BadRequestException('labTestId required for lab source');
       }
@@ -368,6 +528,11 @@ export class SequencingJobsService {
           // sample under a project of their choosing and make the run visible
           // to the wrong tenant. submitJob still checks this is reachable.
           projectId: labSample.projectId ?? dto.projectId ?? null,
+          // A place or date the user changed for this run only, kept where a
+          // new sample keeps its own; Population analysis prefers them over
+          // the platform sample's. The platform sample itself is not changed.
+          ncbiGeoLocName: await this.manualPlace(dto),
+          ncbiCollectionDate: dto.manualCollectionDate ?? null,
         },
       };
     }
@@ -429,8 +594,58 @@ export class SequencingJobsService {
       submissionFields: {
         sampleBarcode: dto.manualSampleBarcode,
         siteName: dto.manualSiteName || 'Unknown',
+        // Kept where an NCBI record keeps its place and date, so Population
+        // analysis reads a new sample the same way.
+        ncbiGeoLocName: await this.manualPlace(dto),
+        ncbiCollectionDate: dto.manualCollectionDate ?? null,
       },
     };
+  }
+
+  /**
+   * A new sample's place (or a platform sample's, as edited for one run) as
+   * NCBI-style text, built from the regions table
+   * rather than from anything the client typed, so the names always match.
+   * The state comes from the district when one is picked.
+   */
+  private async manualPlace(
+    dto: SubmitSequencingJobDto,
+  ): Promise<string | null> {
+    const { manualStateId, manualDistrictId, manualLatitude, manualLongitude } =
+      dto;
+    if ((manualLatitude == null) !== (manualLongitude == null)) {
+      throw new BadRequestException(
+        'manualLatitude and manualLongitude go together: send both or neither',
+      );
+    }
+
+    let district: Region | null = null;
+    let state: Region | null = null;
+    if (manualDistrictId) {
+      district = await this.regionRepo.findOne({
+        where: { id: manualDistrictId, regionType: RegionType.DISTRICT },
+        relations: { parentRegion: true },
+      });
+      if (!district) throw new BadRequestException('District not found');
+      state = district.parentRegion ?? null;
+      if (manualStateId && state?.id !== manualStateId) {
+        throw new BadRequestException(
+          'The district is not in the chosen state',
+        );
+      }
+    } else if (manualStateId) {
+      state = await this.regionRepo.findOne({
+        where: { id: manualStateId, regionType: RegionType.STATE },
+      });
+      if (!state) throw new BadRequestException('State not found');
+    }
+
+    return manualPlaceText({
+      districtName: district?.name,
+      stateName: state?.name,
+      latitude: manualLatitude,
+      longitude: manualLongitude,
+    });
   }
 
   /**
@@ -511,6 +726,21 @@ export class SequencingJobsService {
       relations: ['submission'],
     });
     return job && this.isAccessible(ctx, job.submission) ? job : null;
+  }
+
+  /**
+   * The projects whose runs this caller can see, by the same rule as the runs
+   * themselves (see isAccessible), so a project filter never offers more.
+   */
+  async findAccessibleProjects(
+    ctx: SequencingAccessContext,
+  ): Promise<{ id: string; name: string }[]> {
+    const projects = await this.projectRepo.find({
+      where: ctx.unrestricted ? {} : { id: In(ctx.projectIds) },
+      select: ['id', 'name'],
+      order: { name: 'ASC' },
+    });
+    return projects.map(({ id, name }) => ({ id, name }));
   }
 
   async findAllSubmissions(
@@ -723,6 +953,13 @@ export class SequencingJobsService {
         `Only a failed or cancelled run can be retried; this one is ${job.status}.`,
       );
     }
+
+    // The sample may have been uploaded again and run since this one failed.
+    await this.assertNotAlreadyRun(
+      job.submission.projectId,
+      job.pipelineId,
+      job.submission,
+    );
 
     const submission = job.submission;
     const inputKey = submission?.filePathR1;

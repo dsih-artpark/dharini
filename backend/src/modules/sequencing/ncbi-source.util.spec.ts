@@ -1,7 +1,4 @@
-import {
-  parseNcbiSourceFields,
-  toFullCollectionDate,
-} from './ncbi-source.util';
+import { parseNcbiSourceFields, toCollectionDate } from './ncbi-source.util';
 
 describe('parseNcbiSourceFields', () => {
   it('picks the fields from a real record (PP488413.1)', () => {
@@ -76,21 +73,32 @@ describe('parseNcbiSourceFields', () => {
   });
 });
 
-describe('toFullCollectionDate', () => {
+describe('toCollectionDate', () => {
   it.each([
     ['16-Aug-2023', '2023-08-16'],
     ['01-jan-2024', '2024-01-01'],
     ['2025-10-17', '2025-10-17'],
     ['29-Feb-2024', '2024-02-29'],
   ])('converts full day %s -> %s', (value, expected) => {
-    expect(toFullCollectionDate(value)).toBe(expected);
+    expect(toCollectionDate(value)).toBe(expected);
   });
 
   it.each([
-    ['Aug-2023'],
+    ['Aug-2023', '2023-08-01'],
+    ['dec-2022', '2022-12-01'],
+    ['2023-08', '2023-08-01'],
+  ])('saves month and year %s as the 1st -> %s', (value, expected) => {
+    expect(toCollectionDate(value)).toBe(expected);
+  });
+
+  it.each([
     ['2023'],
-    ['2023-08'],
     ['2021/2022'],
+    ['Aug-2023/Sep-2023'],
+    ['Foo-2023'],
+    ['2023-13'],
+    ['2023-00'],
+    ['00-Aug-2023'],
     ['16-Aug-2023/20-Aug-2023'],
     ['31-Feb-2023'],
     ['29-Feb-2023'],
@@ -98,12 +106,12 @@ describe('toFullCollectionDate', () => {
     ['2023-13-01'],
     ['missing'],
     [''],
-  ])('leaves %p empty (not a full, real day)', (value) => {
-    expect(toFullCollectionDate(value)).toBeNull();
+  ])('leaves %p empty (no real month and year)', (value) => {
+    expect(toCollectionDate(value)).toBeNull();
   });
 
   it('leaves a missing value empty', () => {
-    expect(toFullCollectionDate(undefined)).toBeNull();
-    expect(toFullCollectionDate(null)).toBeNull();
+    expect(toCollectionDate(undefined)).toBeNull();
+    expect(toCollectionDate(null)).toBeNull();
   });
 });

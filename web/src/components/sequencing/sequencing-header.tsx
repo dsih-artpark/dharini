@@ -80,7 +80,7 @@ export default function SequencingHeader({
 
   return (
     <>
-      <section className="px-8 py-7 bg-grey-0 border-b border-grey-20">
+      <section className="px-8 py-7 bg-grey-0">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <Dna className="h-7 w-7 text-teal-30" aria-hidden="true" />

@@ -31,6 +31,19 @@ export interface PipelineExtraInputSpec {
   when: Record<string, string | number | boolean>;
 }
 
+/**
+ * A question Dharini asks about the sample itself (where and when it was
+ * collected). The pipeline never reads the answers; it only declares them.
+ */
+export interface PipelineSampleMetadataField {
+  /** e.g. "state". For a "select" field it also names the list that fills the dropdown. */
+  key: string;
+  label: string;
+  /** The control to render ("select", "date", "number"), not a storage type. */
+  type: string;
+  required: boolean;
+}
+
 export interface PipelineDefinition {
   id: string;
   version: string;
@@ -42,6 +55,11 @@ export interface PipelineDefinition {
   extraInputs: PipelineExtraInputSpec[];
   displayName: string | null;
   description: string | null;
+  sampleMetadata: { fields: PipelineSampleMetadataField[] };
+  /** Whether one submission may hold several samples. Each sample is still its own run. */
+  supportsBatch: boolean;
+  /** Samples per submission while supportsBatch is true; 0 otherwise. */
+  maxBatchSize: number;
 }
 
 export interface SubmitRunPayload {

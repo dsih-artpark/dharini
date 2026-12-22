@@ -8,10 +8,12 @@ import SequencingHeader from "@/src/components/sequencing/sequencing-header";
 import SequencingRecordsSection from "@/src/components/sequencing/sequencing-records-section";
 import {
   getSequencingJobsApi,
+  getSequencingProjectsApi,
   getSequencingQueueApi,
   getSequencingSubmissionsApi,
 } from "../../app/(dashboard)/sequencing/loader";
 import type {
+  SequencingProject,
   SequencingRecord,
   SequencingRecordStatus,
   SubmittedSequenceJob,
@@ -112,6 +114,9 @@ export default function SequencingDashboard() {
   const [sequencingRecords, setSequencingRecords] = useState<
     SequencingRecord[]
   >([]);
+  // The projects the user is allowed to see, and the one picked, "all" if none.
+  const [projects, setProjects] = useState<SequencingProject[]>([]);
+  const [projectFilter, setProjectFilter] = useState("all");
   const [queue, setQueue] = useState<QueueStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -175,13 +180,14 @@ export default function SequencingDashboard() {
           const matchedJob = latestJobForSubmission(rawJobs, sub.id);
           return {
             id: sub.seqId,
+            projectId: sub.projectId,
             sampleId: sub.sampleBarcode,
+            sourceType: sub.sourceType,
             siteName: sub.siteName,
             submissionDate: sub.submissionDate,
             createdAt: sub.createdAt,
             status: deriveRecordStatus(sub, matchedJob),
             fileFormat: sub.fileFormat,
-            sequencingMethod: sub.sequencingMethod,
             pipelineId: matchedJob?.pipelineId ?? null,
             pipelineVersion: matchedJob?.pipelineVersion ?? null,
             variantCount: readVariantCount(matchedJob?.metrics),
@@ -222,41 +228,58 @@ export default function SequencingDashboard() {
     fetchData(true);
   }, [fetchData]);
 
+  // Another workspace has other projects, so the filter starts afresh.
+  useEffect(() => {
+    let isCurrent = true;
+    setProjects([]);
+    setProjectFilter("all");
+    getSequencingProjectsApi(currentWorkspace?.id)
+      .then((list) => {
+        if (isCurrent) setProjects(list);
+      })
+      .catch(() => {
+        if (isCurrent) toast.error("Failed to load the project list");
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [currentWorkspace?.id]);
+
+  // The counts follow the picked project, so they agree with the list.
   // CANCELLED gets its own count rather than being folded into "failed":
   // a deliberately stopped run is a different signal from a broken one, and
   // conflating them would misrepresent pipeline health.
   const stats: Stats = useMemo(() => {
-    const completed = sequencingRecords.filter(
-      (r) => r.status === "completed",
-    ).length;
-    const inProgress = sequencingRecords.filter(
+    const records =
+      projectFilter === "all"
+        ? sequencingRecords
+        : sequencingRecords.filter((r) => r.projectId === projectFilter);
+    const completed = records.filter((r) => r.status === "completed").length;
+    const inProgress = records.filter(
       (r) => r.status === "in_progress" || r.status === "queued",
     ).length;
-    const failed = sequencingRecords.filter(
-      (r) => r.status === "failed",
-    ).length;
-    const cancelled = sequencingRecords.filter(
-      (r) => r.status === "cancelled",
-    ).length;
+    const failed = records.filter((r) => r.status === "failed").length;
+    const cancelled = records.filter((r) => r.status === "cancelled").length;
     return {
-      total: sequencingRecords.length,
+      total: records.length,
       completed,
       inProgress,
       failed,
       cancelled,
     };
-  }, [sequencingRecords]);
+  }, [sequencingRecords, projectFilter]);
 
   const handleSubmissionCreated = (submission: SubmittedSequenceJob) => {
     const newRecord: SequencingRecord = {
       id: `SEQ-${Date.now()}`,
+      projectId: null,
       sampleId: submission.sampleId,
-      siteName: "New submission",
+      sourceType: submission.sourceType,
+      siteName: "",
       submissionDate: new Date().toISOString().slice(0, 10),
       createdAt: new Date().toISOString(),
       status: "queued",
       fileFormat: "",
-      sequencingMethod: "",
       pipelineId: submission.pipelineId,
       pipelineVersion: null,
       variantCount: null,
@@ -294,6 +317,9 @@ export default function SequencingDashboard() {
         records={sequencingRecords}
         jobs={processingJobs}
         queue={queue}
+        projects={projects}
+        projectFilter={projectFilter}
+        onProjectFilterChange={setProjectFilter}
         onUploadClick={() => setIsUploadModalOpen(true)}
         onRefetchNeeded={() => {
           void fetchData(false);

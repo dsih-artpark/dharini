@@ -1,9 +1,15 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pause, Play } from "lucide-react";
 
 // year === null -> overall; month === null -> whole year
-export type PeriodSelection = { year: number | null; month: number | null };
+export type PeriodSelection = {
+  year: number | null;
+  month: number | null;
+  // Set by playback where `playYears` is on: everything up to and including
+  // the year, or up to the month within its year, instead of that period alone
+  cumulative?: boolean;
+};
 
 // Without a main Start/End range, only the latest few years get a tab; the
 // API itself accepts any year
@@ -100,6 +106,37 @@ const PLAY_STEP_MS = 1500;
 const stepPosition = (i: number, thumbPx: number) =>
   `calc(${thumbPx / 2}px + (100% - ${thumbPx}px) * ${i / 11})`;
 
+function PlayButton({
+  playing,
+  onClick,
+  unit,
+  compact,
+}: {
+  playing: boolean;
+  onClick: () => void;
+  unit: "month" | "year";
+  compact: boolean;
+}) {
+  const playLabel = `Play through ${unit}s`;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={playing ? `Pause ${unit} playback` : playLabel}
+      title={playing ? "Pause" : playLabel}
+      className={`shrink-0 rounded-full bg-primary-500 text-text-inverse hover:bg-primary-700 inline-flex items-center justify-center ${
+        compact ? "h-7 w-7" : "h-8 w-8"
+      }`}
+    >
+      {playing ? (
+        <Pause size={compact ? 12 : 14} fill="currentColor" />
+      ) : (
+        <Play size={compact ? 12 : 14} fill="currentColor" className="ml-0.5" />
+      )}
+    </button>
+  );
+}
+
 export default function MapPeriodFilter({
   value,
   years,
@@ -108,6 +145,7 @@ export default function MapPeriodFilter({
   loading = false,
   error = false,
   compact = false,
+  playYears = false,
   className = "",
 }: {
   value: PeriodSelection;
@@ -124,6 +162,10 @@ export default function MapPeriodFilter({
   // A single row sized to its content, with smaller controls and one-letter
   // months, for maps where the bar should cover little of the map (GeoLens)
   compact?: boolean;
+  // Also offers playback with no year picked: one step per year tab, then
+  // back to overall. Both playbacks then add up (`cumulative`) instead of
+  // showing one period at a time (Population analysis)
+  playYears?: boolean;
   className?: string;
 }) {
   const { year, month } = value;
@@ -131,6 +173,17 @@ export default function MapPeriodFilter({
   // Thumb position while dragging; committed to `onChange` after the debounce
   const [draftMonth, setDraftMonth] = useState<number | null>(month);
   const [playing, setPlaying] = useState(false);
+  // Playback over the years; null when it isn't in use. The month slider
+  // stays hidden until it ends, even while paused on a year.
+  const [yearPlay, setYearPlay] = useState<"playing" | "paused" | null>(null);
+  const canPlayYears = playYears && years.length > 1;
+  const showYearPlay = canPlayYears && (year === null || yearPlay !== null);
+  // A playback step, as opposed to a period the user picked
+  const playTo = useCallback(
+    (step: { year: number; month: number | null }) =>
+      onChange(playYears ? { ...step, cumulative: true } : step),
+    [onChange, playYears],
+  );
 
   // Playback: a single pass over the offered months that stops once the last
   // one is shown. Each step waits until the previous month's data has
@@ -149,21 +202,11 @@ export default function MapPeriodFilter({
       return;
     }
     const timer = setTimeout(
-      () =>
-        onChange({ year, month: month === null ? months.first : month + 1 }),
+      () => playTo({ year, month: month === null ? months.first : month + 1 }),
       PLAY_STEP_MS,
     );
     return () => clearTimeout(timer);
-  }, [
-    playing,
-    year,
-    month,
-    months.first,
-    months.last,
-    loading,
-    error,
-    onChange,
-  ]);
+  }, [playing, year, month, months.first, months.last, loading, error, playTo]);
 
   const togglePlay = () => {
     if (playing) {
@@ -174,8 +217,51 @@ export default function MapPeriodFilter({
     // From "all months" or the last offered month, start over at the first
     // offered month straight away
     if (year !== null && (month === null || month === months.last)) {
-      onChange({ year, month: months.first });
+      playTo({ year, month: months.first });
+    } else if (playYears && year !== null && !value.cumulative) {
+      // From a month the user picked: add the months before it
+      playTo({ year, month });
     }
+  };
+
+  // Year playback: a single pass over the year tabs that ends on overall
+  useEffect(() => {
+    if (yearPlay === null) return;
+    // The year was cleared from outside, or its tab is gone
+    const index = year === null ? -1 : years.indexOf(year);
+    if (!playYears || index === -1) {
+      setYearPlay(null);
+      return;
+    }
+    if (yearPlay === "paused") return;
+    if (error) {
+      setYearPlay("paused");
+      return;
+    }
+    if (loading) return;
+    const timer = setTimeout(() => {
+      if (index === years.length - 1) {
+        setYearPlay(null);
+        onChange({ year: null, month: null });
+      } else {
+        playTo({ year: years[index + 1], month: null });
+      }
+    }, PLAY_STEP_MS);
+    return () => clearTimeout(timer);
+  }, [yearPlay, playYears, year, years, loading, error, onChange, playTo]);
+
+  const toggleYearPlay = () => {
+    if (yearPlay === "playing") {
+      setYearPlay("paused");
+      return;
+    }
+    setYearPlay("playing");
+    if (year === null) playTo({ year: years[0], month: null });
+  };
+
+  const showAllYears = () => {
+    setYearPlay(null);
+    onChange({ year: null, month: null });
   };
 
   // Keeps slider picks on the offered months
@@ -211,15 +297,21 @@ export default function MapPeriodFilter({
   // Any manual change stops playback
   const selectYear = (y: number) => {
     setPlaying(false);
+    setYearPlay(null);
+    // During year playback the highlighted year wasn't picked by the user, so
+    // clicking it picks it
     onChange(
-      y === year ? { year: null, month: null } : { year: y, month: null },
+      y === year && yearPlay === null
+        ? { year: null, month: null }
+        : { year: y, month: null },
     );
   };
 
   const selectMonth = (m: number | null) => {
     setPlaying(false);
     setDraftMonth(m);
-    if (year !== null && m !== month) onChange({ year, month: m });
+    if (year !== null && (m !== month || value.cumulative))
+      onChange({ year, month: m });
   };
 
   // Below xl: years + actions on one line, slider underneath.
@@ -271,13 +363,25 @@ export default function MapPeriodFilter({
             compact ? "order-3" : "xl:order-3"
           }`}
         >
-          {year === null ? (
+          {yearPlay !== null ? (
+            <button
+              type="button"
+              onClick={showAllYears}
+              className={`rounded-md border border-border-strong text-text-primary hover:border-primary-500 whitespace-nowrap h-7 text-xs ${
+                compact ? "px-2.5" : "px-2"
+              }`}
+            >
+              All years
+            </button>
+          ) : year === null ? (
             <p
               className={`text-xs text-text-muted ${
                 compact ? "whitespace-nowrap" : ""
               }`}
             >
-              Select a year for month-wise view
+              {canPlayYears
+                ? "Play all years"
+                : "Select a year for month-wise view"}
             </p>
           ) : (
             // No separate clear button: clicking the active year goes back
@@ -305,34 +409,32 @@ export default function MapPeriodFilter({
         </div>
       </div>
 
+      {showYearPlay && (
+        <div
+          className={`flex items-center ${compact ? "order-2" : "xl:order-2"}`}
+        >
+          <PlayButton
+            playing={yearPlay === "playing"}
+            onClick={toggleYearPlay}
+            unit="year"
+            compact={compact}
+          />
+        </div>
+      )}
+
       {/* Play button + month slider — only once a year is picked */}
-      {year !== null && (
+      {year !== null && !showYearPlay && (
         <div
           className={`flex items-center min-w-0 ${
             compact ? "gap-2.5 order-2" : "gap-3 xl:flex-1 xl:order-2"
           }`}
         >
-          <button
-            type="button"
+          <PlayButton
+            playing={playing}
             onClick={togglePlay}
-            aria-label={
-              playing ? "Pause month playback" : "Play through months"
-            }
-            title={playing ? "Pause" : "Play through months"}
-            className={`shrink-0 rounded-full bg-primary-500 text-text-inverse hover:bg-primary-700 inline-flex items-center justify-center ${
-              compact ? "h-7 w-7" : "h-8 w-8"
-            }`}
-          >
-            {playing ? (
-              <Pause size={compact ? 12 : 14} fill="currentColor" />
-            ) : (
-              <Play
-                size={compact ? 12 : 14}
-                fill="currentColor"
-                className="ml-0.5"
-              />
-            )}
-          </button>
+            unit="month"
+            compact={compact}
+          />
           {/* Compact: a fixed width that still shrinks on a narrow map */}
           <div
             className={`flex flex-col min-w-0 ${

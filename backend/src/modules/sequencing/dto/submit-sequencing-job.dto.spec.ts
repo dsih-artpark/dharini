@@ -7,7 +7,7 @@ import {
 } from './submit-sequencing-job.dto';
 
 const base = {
-  sourceType: SourceType.LAB,
+  sourceType: SourceType.EXISTING,
   pipelineId: 'snippy-fasta',
   inputKey:
     'SDS004-ES_App_Data/uploads/3c9f38e9-3aa4-4551-a9c1-ea526a5c3617/3c39cfcf-6e66-4e76-8128-6f31f2468d2b/PP488397.fasta',
@@ -33,9 +33,56 @@ describe('SubmitSequencingJobDto', () => {
     expect(await errorsFor(base)).not.toContain('projectId');
   });
 
-  it('requires labTestId to be a UUID for a lab-sourced submission', async () => {
-    expect(await errorsFor({ ...base, labTestId: 'not-a-uuid' })).toContain(
-      'labTestId',
-    );
+  it.each(['existing', 'lab'])(
+    'requires labTestId to be a UUID for a platform sample (%s)',
+    async (sourceType) => {
+      expect(
+        await errorsFor({ ...base, sourceType, labTestId: 'not-a-uuid' }),
+      ).toContain('labTestId');
+    },
+  );
+
+  it.each(['new', 'manual'])(
+    'requires an ID for a new sample (%s)',
+    async (sourceType) => {
+      expect(await errorsFor({ ...base, sourceType })).toContain(
+        'manualSampleBarcode',
+      );
+    },
+  );
+
+  describe("a new sample's place and date", () => {
+    const manual = {
+      ...base,
+      sourceType: SourceType.NEW,
+      labTestId: undefined,
+      manualSampleBarcode: 'NEW-1',
+    };
+
+    it('accepts them all, and accepts none', async () => {
+      expect(
+        await errorsFor({
+          ...manual,
+          manualStateId: 'state_27',
+          manualDistrictId: 'district_490',
+          manualLatitude: 18.5204,
+          manualLongitude: -73.8567,
+          manualCollectionDate: '2024-05-01',
+        }),
+      ).toEqual([]);
+      expect(await errorsFor(manual)).toEqual([]);
+    });
+
+    it.each([
+      ['manualLatitude', 91],
+      ['manualLongitude', -181],
+      ['manualLatitude', '18.5'],
+      ['manualCollectionDate', '2024-02-30'],
+      ['manualCollectionDate', '2024-05-01T10:00:00Z'],
+      ['manualCollectionDate', '01/05/2024'],
+      ['manualStateId', ''],
+    ])('refuses %s = %p', async (field, value) => {
+      expect(await errorsFor({ ...manual, [field]: value })).toContain(field);
+    });
   });
 });

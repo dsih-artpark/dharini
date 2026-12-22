@@ -45,7 +45,7 @@ export interface PopulationRun {
   pipelineId: string | null;
   pipelineVersion: string | null;
   place: PopulationRunPlace;
-  /** YYYY-MM-DD, or null when only a partial date (or none) is known. */
+  /** YYYY-MM-DD, or null when no month and year are known. */
   collectionDate: string | null;
   variantCount: number;
   blockedReason: RunBlockedReason | null;

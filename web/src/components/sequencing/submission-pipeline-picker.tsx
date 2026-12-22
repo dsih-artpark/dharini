@@ -1,8 +1,9 @@
 "use client";
 
-import { Check, Layers, FileType2 } from "lucide-react";
+import { FileUp, Loader2 } from "lucide-react";
 import type { SequencingPipeline } from "@/src/app/(dashboard)/sequencing/sequencing-processing-types";
-import { normalizeExtensions } from "./submission-file-picker";
+import { getMaxBatchSize } from "./submission-relevance-map";
+import { sequenceFileKind } from "./submission-samples";
 
 type SubmissionPipelinePickerProps = {
   pipelines: SequencingPipeline[];
@@ -12,15 +13,32 @@ type SubmissionPipelinePickerProps = {
   disabled?: boolean;
 };
 
+/** "FASTQ · Illumina" from "Illumina — LSDV"; a name that already says its file type stays as it is. */
+function cardTitle(pipeline: SequencingPipeline, fileKind: string): string {
+  const shortName = (pipeline.displayName || pipeline.id).split(" — ")[0];
+  if (fileKind === "sequence") return shortName;
+  return shortName.toUpperCase().includes(fileKind)
+    ? shortName
+    : `${fileKind} · ${shortName}`;
+}
+
+/** What the user has to bring, from the pipeline's own inputs. */
+function cardHint(pipeline: SequencingPipeline, fileKind: string): string {
+  const maxBatchSize = getMaxBatchSize(pipeline);
+  if (maxBatchSize > 1)
+    return `Upload 1–${maxBatchSize} ${fileKind} files or fetch sequences from NCBI.`;
+  // Files that are needed whatever the settings are, e.g. Illumina's R2 reads.
+  const extraFiles = pipeline.extraInputs.filter(
+    (input) => input.required && Object.keys(input.when ?? {}).length === 0,
+  ).length;
+  return extraFiles > 0
+    ? `Upload ${extraFiles + 1} files for one sample.`
+    : `Upload one ${fileKind} file for one sample.`;
+}
+
 /**
- * Pipelines are backend-defined and expected to grow past the two that exist
- * today, so this renders as a scannable list of cards (displayName,
- * description, accepted file types, stage count) rather than a plain
- * dropdown — there's no room in a `<select>` option to show any of that, and
- * with ~6 pipelines a list reads faster than a dropdown anyway. This is the
- * most consequential choice in the submission flow (it determines every
- * field and file the rest of the form asks for), so it gets its own step
- * and the most prominent card treatment in the modal.
+ * Step 1 of the submission: one card per pipeline the backend lists. The
+ * choice decides every screen after it, so picking a card moves straight on.
  */
 export default function SubmissionPipelinePicker({
   pipelines,
@@ -30,7 +48,19 @@ export default function SubmissionPipelinePicker({
   disabled,
 }: SubmissionPipelinePickerProps) {
   if (isLoading) {
-    return <p className="text-grey-70 text-sm">Loading pipelines…</p>;
+    // About as tall as the cards, so the window doesn't jump when they arrive.
+    return (
+      <div
+        role="status"
+        className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-grey-70"
+      >
+        <Loader2
+          className="h-8 w-8 animate-spin text-blue-40 motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        Loading pipelines…
+      </div>
+    );
   }
   if (pipelines.length === 0) {
     return (
@@ -40,75 +70,43 @@ export default function SubmissionPipelinePicker({
     );
   }
 
+  // Pipelines that take several samples first, otherwise in the API's order.
+  const ordered = [...pipelines].sort(
+    (a, b) => Number(getMaxBatchSize(b) > 1) - Number(getMaxBatchSize(a) > 1),
+  );
+
   return (
     <div
-      role="radiogroup"
+      role="group"
       aria-label="Processing pipeline"
-      className="flex flex-col gap-3"
+      className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
     >
-      {pipelines.map((pipeline) => {
+      {ordered.map((pipeline) => {
         const isSelected = pipeline.id === selectedPipelineId;
-        const extensions = normalizeExtensions(pipeline.acceptedExtensions);
-        const stageCount = pipeline.stages.length;
+        const fileKind = sequenceFileKind(pipeline.acceptedExtensions);
         return (
           <button
             key={pipeline.id}
             type="button"
-            role="radio"
-            aria-checked={isSelected}
+            aria-pressed={isSelected}
             disabled={disabled}
             onClick={() => onSelect(pipeline.id)}
-            className={`w-full text-left rounded-xl border px-5 py-4 flex items-start justify-between gap-4 transition-colors duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-40 disabled:opacity-60 disabled:cursor-not-allowed ${
+            className={`flex flex-col items-start rounded-2xl border bg-white p-5 text-left transition-colors duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-40 disabled:cursor-not-allowed disabled:opacity-60 ${
               isSelected
-                ? "border-teal-30 bg-teal-10"
-                : "border-grey-20 bg-white hover:border-teal-20 hover:bg-teal-10/40"
+                ? "border-blue-40"
+                : "border-grey-20 hover:border-blue-40"
             }`}
           >
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <p className="text-grey-90 text-base font-semibold">
-                  {pipeline.displayName || pipeline.id}
-                </p>
-                <span className="px-2 py-0.5 rounded-full bg-white border border-grey-20 text-grey-70 text-xs">
-                  v{pipeline.version}
-                </span>
-              </div>
-              {pipeline.description && (
-                <p className="mt-1 text-grey-70 text-sm">
-                  {pipeline.description}
-                </p>
-              )}
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                {extensions.length > 0 && (
-                  <span className="inline-flex items-center gap-1.5 text-grey-70 text-xs">
-                    <FileType2
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    Accepts {extensions.join(", ")}
-                  </span>
-                )}
-                {stageCount > 0 && (
-                  <span className="inline-flex items-center gap-1.5 text-grey-70 text-xs">
-                    <Layers
-                      className="h-3.5 w-3.5 shrink-0"
-                      aria-hidden="true"
-                    />
-                    {stageCount} stage{stageCount === 1 ? "" : "s"}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div
-              className={`mt-0.5 w-5 h-5 rounded-full border shrink-0 flex items-center justify-center ${
-                isSelected
-                  ? "border-teal-30 bg-teal-30"
-                  : "border-grey-40 bg-white"
-              }`}
-              aria-hidden="true"
-            >
-              {isSelected && <Check className="h-3.5 w-3.5 text-white" />}
-            </div>
+            <FileUp className="h-6 w-6 text-blue-40" aria-hidden="true" />
+            <span className="mt-3 text-base font-semibold text-grey-90">
+              {cardTitle(pipeline, fileKind)}
+            </span>
+            <span className="mt-1 text-xs text-grey-70">
+              {pipeline.displayName || pipeline.id} v{pipeline.version}
+            </span>
+            <span className="mt-3 text-sm text-grey-70">
+              {cardHint(pipeline, fileKind)}
+            </span>
           </button>
         );
       })}

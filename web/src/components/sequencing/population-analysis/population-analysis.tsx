@@ -86,13 +86,23 @@ const RUNS_PARAM = "runs";
 const OVERALL_PERIOD: PeriodSelection = { year: null, month: null };
 
 // Samples collected in the picked year, or month of it, as on the Geolens
-// map: only that period, not everything before it. Samples without a
-// collection date show only when no year is picked.
+// map: only that period, not everything before it. Playback adds up instead:
+// every year so far, or the months so far of the picked year. Samples without
+// a collection date show only when no year is picked.
 function inPeriod<T extends { collectionDate: string | null }>(
   samples: T[],
-  { year, month }: PeriodSelection,
+  { year, month, cumulative }: PeriodSelection,
 ): T[] {
   if (year === null) return samples;
+  if (cumulative) {
+    // Dates are YYYY-MM-DD, so they compare in order as text.
+    const from = month === null ? "" : `${year}-01`;
+    const to = `${year}-${String(month ?? 12).padStart(2, "0")}`;
+    return samples.filter(({ collectionDate }) => {
+      const yearMonth = collectionDate?.slice(0, 7);
+      return !!yearMonth && yearMonth >= from && yearMonth <= to;
+    });
+  }
   const prefix =
     month === null ? `${year}-` : `${year}-${String(month).padStart(2, "0")}-`;
   return samples.filter((s) => !!s.collectionDate?.startsWith(prefix));
@@ -632,6 +642,7 @@ export default function PopulationAnalysis({ active }: { active: boolean }) {
                 <div className="pointer-events-none absolute inset-x-0 bottom-6 z-[1000] flex justify-center px-3">
                   <MapPeriodFilter
                     compact
+                    playYears
                     value={period}
                     years={periodYears}
                     months={periodMonths}
