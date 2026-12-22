@@ -218,3 +218,15 @@ export const PIPELINE_HIDDEN_PARAMS: Record<string, string[]> = {
 export function isParamHidden(pipelineId: string, paramKey: string): boolean {
   return !!PIPELINE_HIDDEN_PARAMS[pipelineId]?.includes(paramKey);
 }
+
+// ---------------------------------------------------------------------------
+// 4. Batch size — how many samples one submission may hold, as the pipeline
+//    itself publishes it. A pipeline that doesn't batch, or one that isn't
+//    picked yet, takes one sample at a time.
+// ---------------------------------------------------------------------------
+export function getMaxBatchSize(
+  pipeline: { supportsBatch: boolean; maxBatchSize: number } | undefined,
+): number {
+  if (!pipeline?.supportsBatch) return 1;
+  return Math.max(1, pipeline.maxBatchSize);
+}

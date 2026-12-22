@@ -1,18 +1,24 @@
 import {
   IsEnum,
+  IsISO8601,
   IsNotEmpty,
+  IsNumber,
   IsObject,
   IsOptional,
   IsUUID,
+  Matches,
+  Max,
+  Min,
   ValidateIf,
   IsString,
 } from 'class-validator';
+import {
+  isExistingSample,
+  isNewSample,
+  SourceType,
+} from '../../../entities/sequencing-submission.entity';
 
-export enum SourceType {
-  LAB = 'lab',
-  NCBI = 'ncbi',
-  MANUAL = 'manual',
-}
+export { SourceType };
 
 export enum FileFormat {
   FASTA = 'FASTA',
@@ -42,10 +48,14 @@ export enum SequencingMethod {
  * SequencingUploadsService.createUploadTarget) and hands back only the key.
  */
 export class SubmitSequencingJobDto {
+  /**
+   * "lab" and "manual" are still accepted from a page opened before the
+   * rename, and saved as "existing" and "new".
+   */
   @IsEnum(SourceType)
   sourceType: SourceType;
 
-  @ValidateIf((o) => o.sourceType === SourceType.LAB)
+  @ValidateIf((o) => isExistingSample(o.sourceType))
   @IsUUID()
   labTestId?: string;
 
@@ -54,15 +64,51 @@ export class SubmitSequencingJobDto {
   @IsNotEmpty()
   ncbiAccession?: string;
 
-  @ValidateIf((o) => o.sourceType === SourceType.MANUAL)
+  @ValidateIf((o) => isNewSample(o.sourceType))
   @IsString()
   @IsNotEmpty()
   manualSampleBarcode?: string;
 
-  @ValidateIf((o) => o.sourceType === SourceType.MANUAL)
+  @ValidateIf((o) => isNewSample(o.sourceType))
   @IsOptional()
   @IsString()
   manualSiteName?: string;
+
+  /**
+   * A new sample's place and date, as picked on the upload screen, all
+   * optional. Saved where an NCBI record keeps its own place and date, so
+   * Population analysis reads both the same way. For an existing sample, only
+   * what the user changed for this run; the platform sample is not changed.
+   * Ignored for the NCBI source. Region ids as GET /regions lists them,
+   * e.g. "state_27".
+   */
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  manualStateId?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  manualDistrictId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  manualLatitude?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  manualLongitude?: number;
+
+  /** YYYY-MM-DD. */
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  @IsISO8601({ strict: true })
+  manualCollectionDate?: string;
 
   /**
    * Optional — the pipeline architecture now determines the file format.

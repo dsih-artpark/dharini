@@ -12,10 +12,22 @@ import { SequencingJob } from './sequencing-job.entity';
 import { Project } from './project.entity';
 
 export enum SourceType {
-  LAB = 'lab',
+  /** The file belongs to a sample already on the platform. */
+  EXISTING = 'existing',
+  /** The file belongs to a sample that isn't on the platform. */
+  NEW = 'new',
   NCBI = 'ncbi',
+  /** What EXISTING was called until December 2026; older rows still have it. */
+  LAB = 'lab',
+  /** What NEW was called until December 2026; older rows still have it. */
   MANUAL = 'manual',
 }
+
+export const isExistingSample = (sourceType?: string) =>
+  sourceType === SourceType.EXISTING || sourceType === SourceType.LAB;
+
+export const isNewSample = (sourceType?: string) =>
+  sourceType === SourceType.NEW || sourceType === SourceType.MANUAL;
 
 export enum SubmissionStatus {
   PENDING = 'pending',
@@ -106,8 +118,8 @@ export class SequencingSubmission {
   @Column({ name: 'ncbi_geo_loc_name', type: 'varchar', nullable: true })
   ncbiGeoLocName: string | null;
 
-  // Full day only (YYYY-MM-DD). NCBI's partial dates (Aug-2023, 2023,
-  // 2021/2022) are left null.
+  // YYYY-MM-DD. NCBI dates with only month and year (Aug-2023) are saved as
+  // the 1st of that month; a year alone or a range (2021/2022) is left null.
   @Column({ name: 'ncbi_collection_date', type: 'date', nullable: true })
   ncbiCollectionDate: string | null;
 

@@ -117,6 +117,24 @@ describe('PipelineApiService', () => {
                   when: { 'primer.enabled': true, 'primer.tool': 'align_trim' },
                 },
               },
+              sample_metadata: {
+                fields: [
+                  {
+                    key: 'state',
+                    label: 'State',
+                    type: 'select',
+                    required: false,
+                  },
+                  {
+                    key: 'collection_date',
+                    label: 'Collection date',
+                    type: 'date',
+                    required: true,
+                  },
+                ],
+              },
+              supports_batch: true,
+              max_batch_size: 5,
             },
           ]),
         ),
@@ -145,8 +163,70 @@ describe('PipelineApiService', () => {
               when: { 'primer.enabled': true, 'primer.tool': 'align_trim' },
             },
           ],
+          sampleMetadata: {
+            fields: [
+              {
+                key: 'state',
+                label: 'State',
+                type: 'select',
+                required: false,
+              },
+              {
+                key: 'collection_date',
+                label: 'Collection date',
+                type: 'date',
+                required: true,
+              },
+            ],
+          },
+          supportsBatch: true,
+          maxBatchSize: 5,
         },
       ]);
+    });
+
+    // Pipelines released before sample_metadata/supports_batch/max_batch_size
+    // existed send none of them, and a malformed value must not leak through.
+    it('defaults the batch and sample metadata fields when absent or malformed', async () => {
+      httpService.get.mockReturnValue(
+        of(
+          axiosResponse([
+            { id: 'older', version: '1.0.0' },
+            {
+              id: 'malformed',
+              version: '1.0.0',
+              sample_metadata: {
+                fields: [{ label: 'No key' }, { key: 'district' }, null],
+              },
+              supports_batch: 'yes',
+              max_batch_size: -2,
+            },
+          ]),
+        ),
+      );
+      const service = await buildService();
+
+      const [older, malformed] = await service.listPipelines();
+
+      expect(older).toMatchObject({
+        sampleMetadata: { fields: [] },
+        supportsBatch: false,
+        maxBatchSize: 0,
+      });
+      expect(malformed).toMatchObject({
+        sampleMetadata: {
+          fields: [
+            {
+              key: 'district',
+              label: 'district',
+              type: 'text',
+              required: false,
+            },
+          ],
+        },
+        supportsBatch: false,
+        maxBatchSize: 0,
+      });
     });
 
     // Older pipeline versions omit `when` entirely, and a future contract

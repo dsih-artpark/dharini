@@ -1,15 +1,18 @@
 import { AxiosError } from "axios";
 import apiClient from "@/src/libs/apiClient";
 import type { ApiResponse } from "@/src/types/global";
-import type { Sample, LabSample } from "@/src/types/sample";
+import type { LabSampleMatch } from "@/src/types/sample";
 import type {
   ArtifactUrlResponse,
+  ExistingRun,
   JobProgress,
   PresignedUploadResponse,
   QueueStatus,
+  RunSample,
   SequencingArtifact,
   SequencingJob,
   SequencingPipeline,
+  SequencingProject,
   SequencingSubmission,
   SequencingVariant,
   SubmitSequencingJobPayload,
@@ -19,44 +22,42 @@ import type {
   PopulationAnalysisResult,
   PopulationRun,
 } from "@/src/components/sequencing/population-analysis/types";
+import type { NcbiRecord } from "@/src/components/sequencing/submission-samples";
 
-export const getSequencingLabSamplesApi = async (
+/** Which of these IDs are samples of the project; the others are left out. */
+export const matchLabSamplesApi = async (
   projectId: string,
-  params: { search?: string; page?: number; limit?: number } = {},
-): Promise<ApiResponse<LabSample[]>> => {
-  try {
-    const response = await apiClient.get(`/projects/${projectId}/samples`, {
-      params: {
-        sampleStatus: "test-report-generated",
-        limit: 100,
-        sort: "collectedAt",
-        sortOrder: "desc",
-        ...params,
-      },
-    });
+  sampleIds: string[],
+): Promise<LabSampleMatch[]> => {
+  const response = await apiClient.post("/sequencing/lab-samples/match", {
+    projectId,
+    sampleIds,
+  });
+  return response.data.data;
+};
 
-    const labSamples: LabSample[] = (response.data.data || []).map(
-      (sample: Sample) => ({
-        labTestId: sample.id,
-        barcode: sample.barcode || sample.sampleCode || sample.id,
-        sampleCode: sample.sampleCode || null,
-        siteName: sample.site?.name || "Unknown site",
-        collectedAt: sample.collectedAt || sample.collectionTime,
-        diseaseName:
-          sample.diseases?.map((d) => d.name).join(", ") || "Unknown",
-        suggestedFileFormat: "FASTA",
-        suggestedLibraryType: "Single End",
-        suggestedMethod: "WGS",
-      }),
-    );
+/** For each sample, in order: the run that stops it from running again, or null. */
+export const getExistingRunsApi = async (
+  projectId: string,
+  pipelineId: string,
+  samples: RunSample[],
+): Promise<(ExistingRun | null)[]> => {
+  const response = await apiClient.post("/sequencing/runs/existing", {
+    projectId,
+    pipelineId,
+    samples,
+  });
+  return response.data.data;
+};
 
-    return { ...response.data, data: labSamples };
-  } catch (error: unknown) {
-    if (error instanceof AxiosError && error.response?.data?.message) {
-      throw new Error(error.response.data.message);
-    }
-    throw new Error("Failed to fetch sequencing lab samples.");
-  }
+/** The projects whose runs the user is allowed to see, by name. */
+export const getSequencingProjectsApi = async (
+  workspaceId?: string,
+): Promise<SequencingProject[]> => {
+  const response = await apiClient.get("/sequencing/projects", {
+    params: { workspaceId },
+  });
+  return response.data.data;
 };
 
 export const getSequencingJobsApi = async (filters?: {
@@ -244,14 +245,7 @@ export const retrySequencingJobApi = async (
 
 export const getNcbiPreviewApi = async (
   accession: string,
-): Promise<
-  ApiResponse<{
-    accession: string;
-    title: string;
-    organism: string;
-    length: number;
-  }>
-> => {
+): Promise<ApiResponse<NcbiRecord>> => {
   try {
     const response = await apiClient.get("/sequencing/ncbi/preview", {
       params: { accession },

@@ -1,41 +1,4 @@
-import { useState } from "react";
-import { Check, Copy } from "lucide-react";
-import { toast } from "react-toastify";
 import type { SequencingJobMetrics } from "@/src/app/(dashboard)/sequencing/sequencing-processing-types";
-
-export function CopyButton({ text, label }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      toast.success(
-        label ? `${label} copied to clipboard` : "Copied to clipboard",
-      );
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast.error("Failed to copy");
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={handleCopy}
-      title={label ? `Copy ${label}` : "Copy to clipboard"}
-      className="inline-flex items-center justify-center rounded p-1 text-grey-60 hover:bg-grey-20 hover:text-grey-90 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-40"
-      aria-label={label ? `Copy ${label}` : "Copy to clipboard"}
-    >
-      {copied ? (
-        <Check className="h-3.5 w-3.5 text-green-30" />
-      ) : (
-        <Copy className="h-3.5 w-3.5" />
-      )}
-    </button>
-  );
-}
 
 type ImpactLevel = "HIGH" | "MODERATE" | "LOW" | "MODIFIER";
 
@@ -93,7 +56,6 @@ type Props = {
   pipelineVersion?: string | null;
   durationS?: number | null;
   finishedAt?: string | null;
-  runId?: string | null;
 };
 
 // Every field here is optional in practice, so each block renders itself
@@ -105,7 +67,6 @@ export default function RunMetricsSummary({
   pipelineVersion,
   durationS,
   finishedAt,
-  runId,
 }: Props) {
   const headlineStats = (
     [
@@ -154,7 +115,6 @@ export default function RunMetricsSummary({
     : null;
   const runFacts = (
     [
-      runId ? { label: "Run ID", value: runId, copyable: true } : null,
       pipelineId
         ? {
             label: "Pipeline",
@@ -165,11 +125,8 @@ export default function RunMetricsSummary({
         : null,
       durationLabel ? { label: "Duration", value: durationLabel } : null,
       finishedLabel ? { label: "Finished", value: finishedLabel } : null,
-    ] as ({ label: string; value: string; copyable?: boolean } | null)[]
-  ).filter(
-    (fact): fact is { label: string; value: string; copyable?: boolean } =>
-      fact != null,
-  );
+    ] as ({ label: string; value: string } | null)[]
+  ).filter((fact): fact is { label: string; value: string } => fact != null);
 
   const hasNothing =
     headlineStats.length === 0 &&
@@ -182,29 +139,16 @@ export default function RunMetricsSummary({
     <div className="rounded-xl border border-grey-20 bg-white p-5 shadow-sm">
       {/* Top Header: Title & Metadata Badges */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-grey-20 pb-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <h3 className="text-base font-semibold text-grey-90">Run Overview</h3>
-          {runId && (
-            <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-grey-20 bg-grey-10 px-2 py-0.5 text-xs text-grey-70">
-              <span className="font-medium text-grey-60">Run ID:</span>
-              <span className="break-all font-mono font-semibold text-grey-90">
-                {runId}
-              </span>
-              <CopyButton text={runId} label="Run ID" />
-            </div>
-          )}
-        </div>
+        <h3 className="text-base font-semibold text-grey-90">Run Overview</h3>
 
-        {runFacts.filter((f) => f.label !== "Run ID").length > 0 && (
+        {runFacts.length > 0 && (
           <dl className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-grey-70">
-            {runFacts
-              .filter((f) => f.label !== "Run ID")
-              .map((fact) => (
-                <div key={fact.label} className="flex items-center gap-1">
-                  <dt className="font-medium text-grey-60">{fact.label}:</dt>
-                  <dd className="font-semibold text-grey-90">{fact.value}</dd>
-                </div>
-              ))}
+            {runFacts.map((fact) => (
+              <div key={fact.label} className="flex items-center gap-1">
+                <dt className="font-medium text-grey-60">{fact.label}:</dt>
+                <dd className="font-semibold text-grey-90">{fact.value}</dd>
+              </div>
+            ))}
           </dl>
         )}
       </div>
@@ -258,7 +202,7 @@ export default function RunMetricsSummary({
                         className="flex items-center gap-2.5 text-xs"
                       >
                         <span
-                          className={`w-18 shrink-0 font-medium ${IMPACT_META[level].text}`}
+                          className={`w-16 shrink-0 font-medium ${IMPACT_META[level].text}`}
                         >
                           {IMPACT_META[level].label}
                         </span>

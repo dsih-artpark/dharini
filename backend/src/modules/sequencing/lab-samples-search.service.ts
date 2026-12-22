@@ -3,6 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Sample } from 'src/entities/sample.entity';
 import { TenantScopeService } from 'src/common/authorization/tenant-scope.service';
+import { RegionType } from 'src/common/enums/region.enum';
+import { SampleStatus } from 'src/common/enums/sample-status.enum';
+import { StatusType } from 'src/common/enums/status.enum';
 
 export interface LabSampleSearchResult {
   labTestId: string;
@@ -17,6 +20,31 @@ export interface LabSampleSearchResult {
   /** A12: the project the underlying sample belongs to, used to check the
    * caller can reach it before a sequencing job is submitted against it. */
   projectId: string | null;
+}
+
+/** A platform sample as the upload screen shows it. */
+export interface MatchedLabSample {
+  labTestId: string;
+  barcode: string;
+  sampleCode: string | null;
+  siteName: string;
+  collectedAt: Date | null;
+  diseaseName: string;
+  stateName: string | null;
+  districtName: string | null;
+  stateId: string | null;
+  districtId: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export interface LabSampleMatch {
+  /** The ID as it was asked for. */
+  sampleId: string;
+  /** The sample's own ID, which can differ in capital letters. */
+  barcode: string;
+  /** Null when the sample is in the lab but has no test report. */
+  sample: MatchedLabSample | null;
 }
 
 @Injectable()
@@ -96,6 +124,99 @@ export class LabSamplesSearchService {
       console.error('Error in lab samples search:', error.message);
       return [];
     }
+  }
+
+  /**
+   * Which of these IDs are samples of this project. An ID has to be a sample's
+   * whole barcode or sample code, ignoring case; IDs that aren't found are left
+   * out. The whole project is searched, whichever team a sample belongs to, as
+   * runs belong to projects. Errors are thrown, not hidden: "couldn't check"
+   * must never look like "not on the platform".
+   */
+  async matchByIds(
+    user: any,
+    projectId: string,
+    sampleIds: string[],
+  ): Promise<LabSampleMatch[]> {
+    await this.tenantScopeService.assertCanReachProject(
+      user,
+      projectId,
+      'project',
+    );
+    const wanted = [
+      ...new Set(sampleIds.map((id) => id.trim().toLowerCase())),
+    ].filter(Boolean);
+    if (!wanted.length) return [];
+
+    const samples = await this.sampleRepo
+      .createQueryBuilder('sample')
+      .leftJoinAndSelect('sample.site', 'site')
+      .leftJoinAndSelect('site.location', 'location')
+      .leftJoinAndSelect('location.region', 'region')
+      .leftJoinAndSelect('region.parentRegion', 'parentRegion')
+      .leftJoinAndSelect('sample.diseases', 'disease')
+      .where('sample.projectId = :projectId', { projectId })
+      .andWhere('sample.status = :status', { status: StatusType.ACTIVE })
+      .andWhere(
+        '(LOWER(sample.barcode) IN (:...wanted) OR LOWER(sample.sampleCode) IN (:...wanted))',
+        { wanted },
+      )
+      .getMany();
+    return sampleIds.flatMap((sampleId) => {
+      const sample = this.bestMatch(sampleId.trim(), samples);
+      if (!sample) return [];
+      const hasReport =
+        sample.sampleStatus === SampleStatus.TEST_REPORT_GENERATED &&
+        !sample.discardedAt;
+      return [
+        {
+          sampleId,
+          barcode: sample.barcode || sample.sampleCode || sample.id,
+          sample: hasReport ? this.toMatchedSample(sample) : null,
+        },
+      ];
+    });
+  }
+
+  /**
+   * Barcodes are unique in a project only as written, so "ab-1" and "AB-1" can
+   * both exist: the one written exactly like the ID wins, then any barcode,
+   * then a sample code.
+   */
+  private bestMatch(sampleId: string, samples: Sample[]): Sample | null {
+    const wanted = sampleId.toLowerCase();
+    return (
+      samples.find((s) => s.barcode === sampleId) ??
+      samples.find((s) => s.barcode?.toLowerCase() === wanted) ??
+      samples.find((s) => s.sampleCode?.toLowerCase() === wanted) ??
+      null
+    );
+  }
+
+  private toMatchedSample(sample: Sample): MatchedLabSample {
+    const location = sample.site?.location;
+    const regions = [location?.region, location?.region?.parentRegion];
+    const regionOf = (type: RegionType) =>
+      regions.find((r) => r?.regionType === type) ?? null;
+    const state = regionOf(RegionType.STATE);
+    const district = regionOf(RegionType.DISTRICT);
+    const [lng, lat] = location?.coordinates?.coordinates ?? [];
+    // (0, 0) is an unset point, not a place.
+    const hasPoint = lat != null && lng != null && !(lat === 0 && lng === 0);
+    return {
+      labTestId: sample.id,
+      barcode: sample.barcode || sample.sampleCode || sample.id,
+      sampleCode: sample.sampleCode || null,
+      siteName: sample.site?.name || 'Unknown site',
+      collectedAt: sample.collectedAt || sample.collectionTime || null,
+      diseaseName: sample.diseases?.map((d) => d.name).join(', ') || 'Unknown',
+      stateName: state?.name ?? null,
+      districtName: district?.name ?? null,
+      stateId: state?.id ?? null,
+      districtId: district?.id ?? null,
+      latitude: hasPoint ? lat : null,
+      longitude: hasPoint ? lng : null,
+    };
   }
 
   /**

@@ -6,6 +6,7 @@ import { AxiosError } from 'axios';
 import {
   PipelineDefinition,
   PipelineExtraInputSpec,
+  PipelineSampleMetadataField,
   SubmitRunPayload,
   SubmitRunResponse,
   SubmitRunResult,
@@ -226,6 +227,18 @@ export class PipelineApiService {
         }));
     };
 
+    // Older pipeline versions send no sample_metadata, supports_batch or
+    // max_batch_size: they ask no sample questions and take one sample.
+    const mapSampleMetadataFields = (raw: any): PipelineSampleMetadataField[] =>
+      (Array.isArray(raw?.fields) ? raw.fields : [])
+        .filter((f: any) => typeof f?.key === 'string' && !!f.key)
+        .map((f: any) => ({
+          key: f.key,
+          label: f.label ?? f.key,
+          type: f.type ?? 'text',
+          required: f.required === true,
+        }));
+
     return {
       id: p.id,
       version: p.version,
@@ -239,6 +252,14 @@ export class PipelineApiService {
       // also the key used in extra_input_keys on submit. An array is tolerated
       // too so a future contract change doesn't break this.
       extraInputs: mapExtraInputs(p.extra_inputs),
+      sampleMetadata: {
+        fields: mapSampleMetadataFields(p.sample_metadata),
+      },
+      supportsBatch: p.supports_batch === true,
+      maxBatchSize:
+        Number.isInteger(p.max_batch_size) && p.max_batch_size > 0
+          ? p.max_batch_size
+          : 0,
     };
   }
 

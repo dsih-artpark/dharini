@@ -17,7 +17,7 @@ export interface NcbiSourceFields {
   host: string | null;
   /** GenBank /geo_loc_name. esummary labels it "country". */
   geoLocName: string | null;
-  /** YYYY-MM-DD, only when NCBI gives a full day; otherwise null. */
+  /** YYYY-MM-DD; day 01 when NCBI gives only month and year. Otherwise null. */
   collectionDate: string | null;
 }
 
@@ -51,7 +51,7 @@ export function parseNcbiSourceFields(
     strain: pairs.get('strain') ?? null,
     host: pairs.get('host') ?? null,
     geoLocName: pairs.get('geo_loc_name') ?? pairs.get('country') ?? null,
-    collectionDate: toFullCollectionDate(pairs.get('collection_date')),
+    collectionDate: toCollectionDate(pairs.get('collection_date')),
   };
 }
 
@@ -71,27 +71,29 @@ const MONTHS: Record<string, number> = {
 };
 
 /**
- * NCBI collection_date as YYYY-MM-DD, or null unless it names a full, real
- * day. Accepts DD-Mon-YYYY (16-Aug-2023) and YYYY-MM-DD; partial dates
- * (Aug-2023, 2023), ranges (2021/2022) and anything else give null.
+ * NCBI collection_date as YYYY-MM-DD, or null. Accepts a full, real day
+ * (16-Aug-2023, 2023-08-16) and month with year (Aug-2023, 2023-08), which is
+ * saved as the 1st of that month. A year alone (2023), ranges (2021/2022) and
+ * anything else give null.
  */
-export function toFullCollectionDate(value?: string | null): string | null {
+export function toCollectionDate(value?: string | null): string | null {
   const text = value?.trim();
   if (!text) return null;
 
   let year: number;
   let month: number | undefined;
   let day: number;
-  const dayMonYear = /^(\d{2})-([A-Za-z]{3})-(\d{4})$/.exec(text);
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+  // The day is optional in both; without one, the 1st is used.
+  const dayMonYear = /^(?:(\d{2})-)?([A-Za-z]{3})-(\d{4})$/.exec(text);
+  const iso = /^(\d{4})-(\d{2})(?:-(\d{2}))?$/.exec(text);
   if (dayMonYear) {
-    day = Number(dayMonYear[1]);
+    day = Number(dayMonYear[1] ?? 1);
     month = MONTHS[dayMonYear[2].toLowerCase()];
     year = Number(dayMonYear[3]);
   } else if (iso) {
     year = Number(iso[1]);
     month = Number(iso[2]);
-    day = Number(iso[3]);
+    day = Number(iso[3] ?? 1);
   } else {
     return null;
   }

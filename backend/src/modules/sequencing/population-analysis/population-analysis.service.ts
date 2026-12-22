@@ -13,6 +13,8 @@ import {
 import {
   SequencingSubmission,
   SourceType,
+  isExistingSample,
+  isNewSample,
 } from '../../../entities/sequencing-submission.entity';
 import { PipelineVariant } from '../../../entities/pipeline-variant.entity';
 import { Region } from '../../../entities/region.entity';
@@ -273,7 +275,7 @@ export class PopulationAnalysisService {
     submissions: SequencingSubmission[],
   ): Promise<Map<string, LabPlaceRow>> {
     const sampleIds = submissions
-      .filter((sub) => sub.sourceType === SourceType.LAB && sub.labTestId)
+      .filter((sub) => isExistingSample(sub.sourceType) && sub.labTestId)
       .map((sub) => sub.labTestId as string);
     if (!sampleIds.length) return new Map();
 
@@ -319,15 +321,17 @@ export class PopulationAnalysisService {
       source = 'ncbi';
       label = sub.ncbiAccession || label;
       sampleKey = `ncbi:${label.split('.')[0].trim().toUpperCase()}`;
-      // Matched from the saved NCBI place text on every request, not
-      // stored: it's cheap, and a fix to the region names applies at once.
-      // Until the regions table is seeded, nothing can be placed.
+    }
+    // The place saved as NCBI-style text. Matched on every request, not
+    // stored: it's cheap, and a fix to the region names applies at once.
+    // Until the regions table is seeded, nothing can be placed.
+    const savedPlace = (): PopulationRunPlace => {
       const match = regions
         ? matchNcbiPlace(sub.ncbiGeoLocName, regions.index)
         : null;
       const stateLgd = match?.stateLgd ?? null;
       const districtLgd = match?.districtLgd ?? null;
-      place = {
+      return {
         ...NO_PLACE,
         precision: districtLgd ? 'district' : stateLgd ? 'state' : null,
         stateLgd,
@@ -337,8 +341,14 @@ export class PopulationAnalysisService {
         locality: match?.locality ?? null,
         approximate: match?.match === 'approximate',
       };
+    };
+
+    if (sub.sourceType === SourceType.NCBI || isNewSample(sub.sourceType)) {
+      // A new sample's place and date are saved in the same columns and the
+      // same text style as an NCBI record's, so both are read alike.
+      place = savedPlace();
       collectionDate = sub.ncbiCollectionDate ?? null;
-    } else if (sub.sourceType === SourceType.LAB) {
+    } else if (isExistingSample(sub.sourceType)) {
       source = 'lab';
       sampleKey = `lab:${sub.labTestId ?? sub.id}`;
       const lab = sub.labTestId ? labPlaces.get(sub.labTestId) : undefined;
@@ -376,6 +386,14 @@ export class PopulationAnalysisService {
         };
         collectionDate = lab.collectionDate;
       }
+      // A place or date the user changed for this run wins over the
+      // platform sample's. An edited place is placed by district or state;
+      // its point is kept only as text.
+      if (sub.ncbiGeoLocName) {
+        const edited = savedPlace();
+        if (edited.precision) place = edited;
+      }
+      if (sub.ncbiCollectionDate) collectionDate = sub.ncbiCollectionDate;
     }
 
     // Variant problems first: they make a run's results wrong, not just
@@ -389,8 +407,13 @@ export class PopulationAnalysisService {
       blockedReason = 'variants_not_received';
     else if (reported != null && variantCount < reported)
       blockedReason = 'variants_cut_off';
-    else if (source === 'manual') blockedReason = 'details_missing';
-    else if (!place.precision) blockedReason = 'place_missing';
+    else if (!place.precision)
+      // A new sample with nothing saved: it was run before its place and
+      // date were kept, or they were left empty.
+      blockedReason =
+        source === 'manual' && !collectionDate
+          ? 'details_missing'
+          : 'place_missing';
 
     return {
       jobId: job.id,

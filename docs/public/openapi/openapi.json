@@ -7624,6 +7624,64 @@
         ]
       }
     },
+    "/sequencing/lab-samples/match": {
+      "post": {
+        "operationId": "SequencingController_matchLabSamples",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchLabSamplesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Sequencing"
+        ]
+      }
+    },
+    "/sequencing/runs/existing": {
+      "post": {
+        "operationId": "SequencingController_findExistingRuns",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExistingRunsDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Sequencing"
+        ]
+      }
+    },
     "/sequencing/ncbi/preview": {
       "get": {
         "operationId": "SequencingController_getNcbiPreview",
@@ -7675,6 +7733,34 @@
       "get": {
         "operationId": "SequencingController_getQueue",
         "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Sequencing"
+        ]
+      }
+    },
+    "/sequencing/projects": {
+      "get": {
+        "operationId": "SequencingController_getProjects",
+        "parameters": [
+          {
+            "name": "workspaceId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": ""
@@ -17255,14 +17341,89 @@
           "contentLength"
         ]
       },
+      "MatchLabSamplesDto": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "sampleIds": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 255
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "sampleIds"
+        ]
+      },
+      "RunSampleDto": {
+        "type": "object",
+        "properties": {
+          "sourceType": {
+            "type": "string",
+            "enum": [
+              "existing",
+              "new",
+              "ncbi",
+              "lab",
+              "manual"
+            ]
+          },
+          "sampleId": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "labTestId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "sourceType",
+          "sampleId"
+        ]
+      },
+      "ExistingRunsDto": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "pipelineId": {
+            "type": "string"
+          },
+          "samples": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSampleDto"
+            }
+          }
+        },
+        "required": [
+          "projectId",
+          "pipelineId",
+          "samples"
+        ]
+      },
       "SubmitSequencingJobDto": {
         "type": "object",
         "properties": {
           "sourceType": {
             "type": "string",
             "enum": [
-              "lab",
+              "existing",
+              "new",
               "ncbi",
+              "lab",
               "manual"
             ]
           },
@@ -17278,6 +17439,26 @@
           },
           "manualSiteName": {
             "type": "string"
+          },
+          "manualStateId": {
+            "type": "string"
+          },
+          "manualDistrictId": {
+            "type": "string"
+          },
+          "manualLatitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "manualLongitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "manualCollectionDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
           },
           "fileFormat": {
             "type": "string",

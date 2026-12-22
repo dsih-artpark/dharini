@@ -30,13 +30,13 @@ type Props = {
   /** True only when there are zero records before any filter is applied. */
   isTrulyEmpty: boolean;
   onUploadClick: () => void;
-  /** Resets the status filter back to "all" — offered from the "filtered to zero" empty state. */
+  /** Resets the project and status filters back to "all" — offered from the "filtered to zero" empty state. */
   onClearFilter: () => void;
   /** Forwarded to each detail panel — called after a successful retry. */
   onRefetchNeeded: () => void;
 };
 
-const COLUMN_COUNT = 9;
+const COLUMN_COUNT = 7;
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-40 focus-visible:ring-offset-2";
@@ -203,11 +203,9 @@ export default function SequencingRecordsTable({
         <thead>
           <tr className="border-b border-grey-20 bg-blue-10">
             {[
-              "Seq ID",
               "Sample ID",
-              "Site",
+              "Source type",
               "Format",
-              "Method",
               "Pipeline",
               "Status",
               "Variants",
@@ -247,23 +245,15 @@ export default function SequencingRecordsTable({
                     aria-expanded={isExpanded}
                     className={`cursor-pointer border-b border-grey-20 transition-colors last:border-b-0 hover:bg-blue-10 ${ROW_FOCUS_RING}`}
                   >
-                    <td className="py-3.5 pl-6 pr-3 font-mono text-xs font-semibold text-grey-90">
-                      {record.id}
-                    </td>
-                    <td className="px-3.5 py-3.5 font-mono text-xs text-grey-70">
+                    <td className="py-3.5 pl-6 pr-3.5 font-mono text-xs font-semibold text-grey-90">
                       {record.sampleId}
                     </td>
                     <td className="px-3.5 py-3.5 text-xs font-semibold text-grey-90">
-                      {record.siteName}
+                      {record.sourceType}
                     </td>
                     <td className="px-3.5 py-3.5">
                       <span className="rounded-full border border-grey-20 bg-grey-10 px-2.5 py-0.5 text-xs font-medium text-grey-70">
                         {record.fileFormat}
-                      </span>
-                    </td>
-                    <td className="px-3.5 py-3.5">
-                      <span className="rounded-full bg-teal-10 px-2.5 py-0.5 text-xs font-semibold text-teal-30">
-                        {record.sequencingMethod}
                       </span>
                     </td>
                     <td className="px-3.5 py-3.5">

@@ -26,6 +26,8 @@ import { NcbiService } from './ncbi.service';
 import { SequencingUploadsService } from './sequencing-uploads.service';
 import { PipelineApiService } from './pipeline/pipeline-api.service';
 import { SubmitSequencingJobDto } from './dto/submit-sequencing-job.dto';
+import { ExistingRunsDto } from './dto/existing-runs.dto';
+import { MatchLabSamplesDto } from './dto/match-lab-samples.dto';
 import { PresignUploadDto } from './dto/presign-upload.dto';
 import { stripResourceParams } from './pipeline/strip-resource-params.util';
 
@@ -86,6 +88,41 @@ export class SequencingController {
     return { success: true, data: results };
   }
 
+  /** Which of the uploaded files' IDs are samples of the chosen project. */
+  @Post('lab-samples/match')
+  @ServiceScoped(
+    'LabSamplesSearchService.matchByIds refuses a project outside the caller’s tenant scope and only looks inside that project',
+  )
+  @CheckPolicies((ability: AppAbility) =>
+    ability.can(Action.Read, 'sequencing'),
+  )
+  async matchLabSamples(@Req() req, @Body() dto: MatchLabSamplesDto) {
+    const data = await this.labSamplesService.matchByIds(
+      req.user,
+      dto.projectId,
+      dto.sampleIds,
+    );
+    return { success: true, data };
+  }
+
+  /** Which of these samples already ran in the project with this pipeline. */
+  @Post('runs/existing')
+  @ServiceScoped(
+    'SequencingJobsService.findExistingRunsForUser refuses a project outside the caller’s tenant scope and only looks inside that project',
+  )
+  @CheckPolicies((ability: AppAbility) =>
+    ability.can(Action.Read, 'sequencing'),
+  )
+  async findExistingRuns(@Req() req, @Body() dto: ExistingRunsDto) {
+    const data = await this.sequencingService.findExistingRunsForUser(
+      req.user,
+      dto.projectId,
+      dto.pipelineId,
+      dto.samples,
+    );
+    return { success: true, data };
+  }
+
   @Get('ncbi/preview')
   @TenantAgnostic()
   @CheckPolicies((ability: AppAbility) =>
@@ -123,6 +160,23 @@ export class SequencingController {
     // Aggregate depth/capacity of the shared pipeline queue, not a listing of
     // anybody's runs — there is no tenant-owned row here to scope.
     const data = await this.pipelineApi.getQueue();
+    return { success: true, data };
+  }
+
+  /** The projects the records list can be filtered by. */
+  @Get('projects')
+  @ServiceScoped(
+    'SequencingJobsService.findAccessibleProjects lists only the projects in the caller’s access context, the same set the runs are filtered by',
+  )
+  @CheckPolicies((ability: AppAbility) =>
+    ability.can(Action.Read, 'sequencing'),
+  )
+  async getProjects(@Req() req, @Query('workspaceId') workspaceId?: string) {
+    const ctx = await this.sequencingService.accessContext(
+      req.user,
+      workspaceId,
+    );
+    const data = await this.sequencingService.findAccessibleProjects(ctx);
     return { success: true, data };
   }
 
