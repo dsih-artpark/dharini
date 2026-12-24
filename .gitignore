@@ -171,6 +171,8 @@ SECURITY-ROTATION-CHECKLIST.md
 /backend/src/seeder/data/cattle-market.csv.gz
 /backend/src/seeder/data/20th-livestock-census-district-level.csv.gz
 /backend/src/seeder/data/livestock-census-district-areas.csv.gz
+/backend/src/seeder/data/state-wise-avian-influenza-during-2006-2026.csv.gz
+/backend/src/seeder/data/state-wise-foot-and-mouth-disease-during-2005-2025.csv.gz
 # Folder mounted into the backend container for data you supply yourself.
 # Only its README and the example files are tracked.
 /geolens-data/*

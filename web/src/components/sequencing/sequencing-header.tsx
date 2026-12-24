@@ -9,6 +9,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { SubmittedSequenceJob } from "../../app/(dashboard)/sequencing/sequencing-processing-types";
+import PopulationAnalysisButton from "./population-analysis-button";
 import SequencingSummaryCard from "./sequencing-summary-card";
 import UploadSequenceModal from "./upload-sequence-modal";
 
@@ -24,6 +25,7 @@ type SequencingHeaderProps = {
   isUploadModalOpen: boolean;
   onOpenUpload: () => void;
   onCloseUpload: () => void;
+  onOpenPopulationAnalysis: () => void;
 };
 
 const FOCUS_RING =
@@ -75,6 +77,7 @@ export default function SequencingHeader({
   isUploadModalOpen,
   onOpenUpload,
   onCloseUpload,
+  onOpenPopulationAnalysis,
 }: SequencingHeaderProps) {
   const summaryCards = getSummaryCards(stats);
 
@@ -88,16 +91,19 @@ export default function SequencingHeader({
               Sequencing
             </h1>
           </div>
-          <button
-            type="button"
-            className={`h-11 px-5 py-3 bg-blue-40 rounded-lg justify-center items-center gap-2 inline-flex ${FOCUS_RING}`}
-            onClick={onOpenUpload}
-          >
-            <Upload className="h-5 w-5 text-white" aria-hidden="true" />
-            <span className="text-white text-base font-semibold leading-normal">
-              Upload sequence files
-            </span>
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              className={`h-11 px-5 py-3 bg-blue-40 rounded-lg justify-center items-center gap-2 inline-flex ${FOCUS_RING}`}
+              onClick={onOpenUpload}
+            >
+              <Upload className="h-5 w-5 text-white" aria-hidden="true" />
+              <span className="text-white text-base font-semibold leading-normal">
+                New analysis
+              </span>
+            </button>
+            <PopulationAnalysisButton onClick={onOpenPopulationAnalysis} />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-5 mt-7">

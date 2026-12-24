@@ -1,6 +1,6 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Select from "@/src/components/ui/select";
 import { getJobProgressApi } from "@/src/app/(dashboard)/sequencing/loader";
@@ -35,8 +35,31 @@ type Props = {
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-40 focus-visible:ring-offset-2";
 
+const PAGE_BUTTON =
+  "inline-flex h-8 min-w-7 items-center justify-center rounded-lg px-1 text-sm font-semibold transition-colors sm:min-w-8";
+const PAGE_BUTTON_IDLE =
+  "border border-grey-20 bg-white text-grey-70 hover:bg-grey-10 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-white";
+
 const PAGE_SIZE = 10;
 const POLL_INTERVAL_MS = 4000;
+
+// The page buttons to show: the first, the last and those around the current
+// page, e.g. 1 2 3 … 50 or 1 … 24 25 26 … 50. null stands for the "…"; a gap
+// of a single page shows that page instead.
+function getPageButtons(current: number, total: number): (number | null)[] {
+  const from = Math.min(current - 1, total - 2);
+  const to = Math.max(current + 1, 3);
+  const buttons: (number | null)[] = [];
+  let last = 0;
+  for (let p = 1; p <= total; p++) {
+    if (p !== 1 && p !== total && (p < from || p > to)) continue;
+    if (p - last === 2) buttons.push(p - 1);
+    else if (p - last > 2) buttons.push(null);
+    buttons.push(p);
+    last = p;
+  }
+  return buttons;
+}
 
 // Live /progress vocabulary -> the local record status the table badge
 // speaks. Once the shared poll below has an answer for a job, it always
@@ -384,30 +407,56 @@ export default function SequencingRecordsSection({
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-grey-20 px-6 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-grey-20 px-4 py-4 sm:px-6">
             <span className="text-sm text-grey-70">
               Showing {startIndex + 1}–
               {Math.min(startIndex + PAGE_SIZE, filteredRecords.length)} of{" "}
               {filteredRecords.length} records
             </span>
-            <div className="flex items-center gap-2">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => setPage(p)}
-                  aria-current={p === page ? "page" : undefined}
-                  className={[
-                    "h-8 w-8 rounded-lg text-sm font-semibold transition-colors",
-                    p === page
-                      ? "bg-blue-40 text-white"
-                      : "border border-grey-20 bg-white text-grey-70 hover:bg-grey-10",
-                    FOCUS_RING,
-                  ].join(" ")}
-                >
-                  {p}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+              <button
+                type="button"
+                aria-label="Previous page"
+                disabled={page === 1}
+                onClick={() => setPage(page - 1)}
+                className={`${PAGE_BUTTON} ${PAGE_BUTTON_IDLE} ${FOCUS_RING}`}
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+              {getPageButtons(page, totalPages).map((p, i) =>
+                p === null ? (
+                  <span
+                    key={`gap-${i}`}
+                    aria-hidden="true"
+                    className="w-4 text-center text-sm sm:w-6 text-grey-70"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPage(p)}
+                    aria-current={p === page ? "page" : undefined}
+                    className={[
+                      PAGE_BUTTON,
+                      p === page ? "bg-blue-40 text-white" : PAGE_BUTTON_IDLE,
+                      FOCUS_RING,
+                    ].join(" ")}
+                  >
+                    {p}
+                  </button>
+                ),
+              )}
+              <button
+                type="button"
+                aria-label="Next page"
+                disabled={page === totalPages}
+                onClick={() => setPage(page + 1)}
+                className={`${PAGE_BUTTON} ${PAGE_BUTTON_IDLE} ${FOCUS_RING}`}
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
           </div>
         )}

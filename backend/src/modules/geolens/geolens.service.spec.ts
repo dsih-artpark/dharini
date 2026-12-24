@@ -24,6 +24,7 @@ describe('GeoLensService.getSites', () => {
       unused, // water boundaries
       unused, // cattle markets
       unused, // livestock census
+      unused, // disease outbreaks
       siteRepo as any,
       unused, // diseases
       projectRepo as any,
@@ -108,6 +109,7 @@ describe('GeoLensService.getLivestockCensus', () => {
       unused, // water boundaries
       unused, // cattle markets
       censusRepo as any,
+      unused, // disease outbreaks
       unused, // sites
       unused, // diseases
       unused, // projects
@@ -150,5 +152,91 @@ describe('GeoLensService.getLivestockCensus', () => {
     expect(censusRepo.query.mock.calls[0][0]).toContain(
       'SELECT MAX("censusYear") FROM bio_livestock_census',
     );
+  });
+});
+
+describe('GeoLensService.getDiseaseOutbreaks', () => {
+  // pg returns SUM(integer) as a bigint string
+  const row = (over: object) => ({
+    disease: 'FMD',
+    lgdStateCode: '29',
+    animalCategory: 'domestic',
+    species: 'cattle',
+    year: 2013,
+    metric: 'cases',
+    value: '1',
+    ...over,
+  });
+
+  const build = (rows: object[]) => {
+    const outbreakRepo = { query: jest.fn().mockResolvedValue(rows) };
+    const unused = {} as any;
+    const service = new GeoLensService(
+      unused, // wetlands
+      unused, // poultry farms
+      unused, // water boundaries
+      unused, // cattle markets
+      unused, // livestock census
+      outbreakRepo as any,
+      unused, // sites
+      unused, // diseases
+      unused, // projects
+      unused, // tenant scope
+    );
+    return service;
+  };
+
+  it('totals outbreaks per state and year and keeps every other metric per species', async () => {
+    const service = build([
+      row({
+        animalCategory: 'both animal categories',
+        species: '',
+        metric: 'outbreaks',
+        value: '7',
+      }),
+      row({ species: '', metric: 'outbreaks', value: '3' }),
+      row({ value: '100' }),
+      row({ metric: 'deaths', value: '0' }),
+      row({ metric: 'vaccinated', value: '5000000000' }),
+      row({ animalCategory: 'wild', species: 'nilgai', value: '7' }),
+    ]);
+
+    await expect(service.getDiseaseOutbreaks()).resolves.toEqual([
+      {
+        disease: 'FMD',
+        lgdStateCode: '29',
+        year: 2013,
+        outbreaks: 10,
+        species: [
+          {
+            animalCategory: 'domestic',
+            species: 'cattle',
+            figures: { cases: 100, deaths: 0, vaccinated: 5000000000 },
+          },
+          {
+            animalCategory: 'wild',
+            species: 'nilgai',
+            figures: { cases: 7 },
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('keeps the diseases and years of one state apart, and unreported outbreaks null', async () => {
+    const service = build([
+      row({ disease: 'AI', species: 'birds', value: '5' }),
+      row({ value: '9' }),
+      row({ year: 2014, value: '4' }),
+    ]);
+
+    const result = await service.getDiseaseOutbreaks();
+
+    expect(result.map((s) => [s.disease, s.year])).toEqual([
+      ['AI', 2013],
+      ['FMD', 2013],
+      ['FMD', 2014],
+    ]);
+    expect(result[0].outbreaks).toBeNull();
   });
 });

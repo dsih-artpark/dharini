@@ -175,7 +175,7 @@ function EmptyState({
             className={`mt-2 inline-flex h-10 items-center gap-2 rounded-lg bg-blue-40 px-4 text-sm font-semibold text-white ${FOCUS_RING}`}
           >
             <Upload className="h-4 w-4" />
-            Upload sequence files
+            New analysis
           </button>
         </div>
       </td>

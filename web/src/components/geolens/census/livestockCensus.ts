@@ -74,8 +74,7 @@ export function formatDensity(n: number): string {
 /** Round to two significant figures, so the legend reads 21K, not 21,384. */
 function roundBreak(n: number): number {
   if (n <= 0) return 0;
-  const magnitude = 10 ** (Math.floor(Math.log10(n)) - 1);
-  return Math.round(n / magnitude) * magnitude;
+  return Number(n.toPrecision(2));
 }
 
 /**
@@ -84,8 +83,12 @@ function roundBreak(n: number): number {
  * heavily skewed (a few districts hold millions), and equal-width bins would
  * paint nearly every district the lightest colour. Breaks that round to the same
  * number are merged, so a sparse species may get fewer bins. Lowest first.
+ * The Outbreak layer bins its states the same way, over its own ramp.
  */
-export function computeCensusBins(values: number[]): CensusBin[] {
+export function computeCensusBins(
+  values: number[],
+  ramp: readonly string[] = RAMP,
+): CensusBin[] {
   const sorted = values.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
   if (!sorted.length) return [];
 
@@ -98,10 +101,10 @@ export function computeCensusBins(values: number[]): CensusBin[] {
   const mins = [0, ...breaks];
   // Spread the bins over the whole ramp when there are fewer than five
   const colorAt = (i: number) =>
-    RAMP[
+    ramp[
       mins.length === 1
-        ? RAMP.length - 1
-        : Math.round((i * (RAMP.length - 1)) / (mins.length - 1))
+        ? ramp.length - 1
+        : Math.round((i * (ramp.length - 1)) / (mins.length - 1))
     ];
 
   return mins.map((min, i) => {

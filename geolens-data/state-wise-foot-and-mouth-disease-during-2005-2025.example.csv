@@ -1,0 +1,5 @@
+state.lgd_code,state.ID,state.name,year,semester,serotype,animal.category,species,metric,value,unit,sourceDocument
+29,state_29,KARNATAKA,2020,jul-dec,O,domestic,,outbreaks,3.0,,
+29,state_29,KARNATAKA,2020,jul-dec,O,domestic,cattle,cases,200.0,animal,
+29,state_29,KARNATAKA,2020,jul-dec,O,domestic,cattle,deaths,10.0,animal,
+29,state_29,KARNATAKA,2020,jul-dec,O,domestic,buffalo,cases,40.0,animal,

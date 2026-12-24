@@ -7,6 +7,7 @@ import type {
   CustomGeoJson,
   Disease,
   DistrictOutlines,
+  DiseaseOutbreakYear,
   LivestockCensusLayerData,
   PoultryFarm,
   Site,
@@ -236,6 +237,15 @@ export async function getLivestockCensusLayer(): Promise<LivestockCensusLayerDat
         : [],
     outlines,
   };
+}
+
+/**
+ * Fetch the avian influenza and FMD figures per state and year. Used when the
+ * Outbreak layer is toggled on. Empty when none are loaded on this deployment.
+ */
+export async function getDiseaseOutbreaks(): Promise<DiseaseOutbreakYear[]> {
+  const res = await fetchJson(`/geolens/disease-outbreaks`);
+  return res && res.success && Array.isArray(res.data) ? res.data : [];
 }
 
 /**

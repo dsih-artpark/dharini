@@ -7146,6 +7146,26 @@
         ]
       }
     },
+    "/geolens/disease-outbreaks": {
+      "get": {
+        "operationId": "GeoLensController_getDiseaseOutbreaks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get avian influenza and FMD figures per state and year: outbreaks, and cases, deaths, susceptible, culled, slaughtered and vaccinated animals by animal category and species",
+        "tags": [
+          "GeoLens"
+        ]
+      }
+    },
     "/geolens/water-boundaries": {
       "get": {
         "operationId": "GeoLensController_getWaterBoundaries",

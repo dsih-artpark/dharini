@@ -1,22 +1,28 @@
-import { Check, ChevronDown, Crosshair, Map as MapIcon } from "lucide-react";
+import { Activity, Crosshair, Map as MapIcon } from "lucide-react";
 import {
   BASE_MAPS,
+  type DiseaseOutbreakState,
   type BaseMapKey,
   type LivestockMeasure,
   type LivestockSpecies,
+  type OutbreakDisease,
 } from "@/src/app/(dashboard)/geolens/types";
 import {
   LIVESTOCK_MEASURES,
   LIVESTOCK_SPECIES,
 } from "../census/livestockCensus";
-import { LayerRow, Segmented, Step, Switch } from "./controls";
-
-// Two-tone swatch per base map so the options are recognisable at a glance.
-const SWATCH: Record<BaseMapKey, [string, string]> = {
-  osm: ["#F2EFE9", "#AAD3DF"],
-  satellite: ["#4B5A35", "#1B3550"],
-  topo: ["#EDEFDF", "#A9C9E2"],
-};
+import {
+  ALL_SPECIES,
+  defaultOutbreakSelection,
+  keepReportedFilters,
+  OUTBREAK_DISEASES,
+  outbreakCategoryOptions,
+  outbreakMetricOptions,
+  outbreakSpeciesLabel,
+  outbreakSpeciesOptions,
+  type OutbreakSelection,
+} from "../outbreak/diseaseOutbreaks";
+import { LayerRow, Segmented, SelectField, Step, Switch } from "./controls";
 
 interface LayersTabProps {
   baseMap: BaseMapKey;
@@ -41,6 +47,13 @@ interface LayersTabProps {
   hasLivestockDensity: boolean;
   livestockMeasure: LivestockMeasure;
   setLivestockMeasure: (value: LivestockMeasure) => void;
+  showOutbreakLayer: boolean;
+  setShowOutbreakLayer: (value: boolean) => void;
+  isOutbreakLoading: boolean;
+  /** Figures per state; null until loaded. */
+  outbreakStates: DiseaseOutbreakState[] | null;
+  outbreakSelection: OutbreakSelection;
+  setOutbreakSelection: (value: OutbreakSelection) => void;
 }
 
 export function LayersTab(props: LayersTabProps) {
@@ -66,53 +79,41 @@ export function LayersTab(props: LayersTabProps) {
     hasLivestockDensity,
     livestockMeasure,
     setLivestockMeasure,
+    showOutbreakLayer,
+    setShowOutbreakLayer,
+    isOutbreakLoading,
+    outbreakStates,
+    outbreakSelection,
+    setOutbreakSelection,
   } = props;
+
+  // Each disease has its own metrics and species, so changing tab clears the
+  // filters
+  const pickDisease = (disease: OutbreakDisease) =>
+    setOutbreakSelection(defaultOutbreakSelection(disease));
+  const pickOutbreakFilter = (picked: Partial<OutbreakSelection>) =>
+    setOutbreakSelection(
+      keepReportedFilters(outbreakStates ?? [], {
+        ...outbreakSelection,
+        ...picked,
+      }),
+    );
 
   return (
     <>
       <Step title="Base maps">
-        <div
-          role="radiogroup"
-          aria-label="Base map"
-          className="flex flex-col gap-2"
-        >
-          {BASE_MAPS.map((b) => {
-            const active = b.value === baseMap;
-            const [land, water] = SWATCH[b.value];
-            return (
-              <button
-                key={b.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => onBaseMapChange(b.value)}
-                className={`grid grid-cols-[44px_minmax(0,1fr)_16px] items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                  active
-                    ? "border-blue-40 bg-blue-10"
-                    : "border-grey-20 bg-white hover:bg-grey-10"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-7 w-11 rounded-md border border-grey-20"
-                  style={{
-                    background: `linear-gradient(135deg, ${land} 0 55%, ${water} 55% 100%)`,
-                  }}
-                />
-                <span className="min-w-0 text-[13px] font-semibold text-grey-80">
-                  {b.label}
-                  <span className="block text-[11px] font-normal text-grey-60">
-                    {b.hint}
-                  </span>
-                </span>
-                {active && (
-                  <span className="flex h-4 w-4 items-center justify-center rounded-full bg-blue-40 text-white">
-                    <Check size={11} strokeWidth={3} />
-                  </span>
-                )}
-              </button>
-            );
-          })}
+        <div className="flex flex-col gap-1">
+          <SelectField
+            id="geolens-base-map"
+            label="Base map"
+            hideLabel
+            value={baseMap}
+            options={BASE_MAPS}
+            onChange={onBaseMapChange}
+          />
+          <p className="text-[11px] text-grey-60">
+            {BASE_MAPS.find((b) => b.value === baseMap)?.hint}
+          </p>
         </div>
       </Step>
 
@@ -190,32 +191,79 @@ export function LayersTab(props: LayersTabProps) {
                   />
                 </div>
               )}
-              <label
-                htmlFor="geolens-census-species"
-                className="text-xs text-grey-60"
-              >
-                Species
-              </label>
-              {/* Our own chevron: the browser's sits flush against the border */}
-              <div className="relative">
-                <select
-                  id="geolens-census-species"
-                  value={livestockSpecies}
-                  onChange={(e) =>
-                    setLivestockSpecies(e.target.value as LivestockSpecies)
-                  }
-                  className="h-9 w-full min-w-0 appearance-none rounded-lg border border-grey-30 bg-white pl-2.5 pr-8 text-[13px] text-grey-80"
-                >
-                  {LIVESTOCK_SPECIES.map((s) => (
-                    <option key={s.value} value={s.value}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown
-                  size={14}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-grey-60"
+              <SelectField
+                id="geolens-census-species"
+                label="Species"
+                value={livestockSpecies}
+                options={LIVESTOCK_SPECIES}
+                onChange={setLivestockSpecies}
+              />
+            </div>
+          )}
+        </LayerRow>
+        <LayerRow
+          icon={<Activity size={15} />}
+          title="Outbreak"
+          hint="Reported figures per state, by year"
+          loading={isOutbreakLoading}
+          control={
+            <Switch
+              label="Outbreak"
+              checked={showOutbreakLayer}
+              onChange={setShowOutbreakLayer}
+            />
+          }
+        >
+          {showOutbreakLayer && (
+            <div className="flex flex-col gap-2">
+              <Segmented
+                label="Disease"
+                value={outbreakSelection.disease}
+                options={OUTBREAK_DISEASES}
+                onChange={pickDisease}
+              />
+              {outbreakStates?.length === 0 && (
+                <p className="text-xs text-grey-60">
+                  No outbreak data could be loaded.
+                </p>
+              )}
+              <div className="flex flex-col gap-1">
+                <SelectField
+                  id="geolens-outbreak-metric"
+                  label="Metric"
+                  value={outbreakSelection.metric}
+                  options={outbreakMetricOptions(
+                    outbreakStates ?? [],
+                    outbreakSelection.disease,
+                  )}
+                  onChange={(metric) => pickOutbreakFilter({ metric })}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <SelectField
+                  id="geolens-outbreak-category"
+                  label="Category"
+                  value={outbreakSelection.category}
+                  options={outbreakCategoryOptions(
+                    outbreakStates ?? [],
+                    outbreakSelection,
+                  )}
+                  onChange={(category) => pickOutbreakFilter({ category })}
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <SelectField
+                  id="geolens-outbreak-species"
+                  label="Species"
+                  value={outbreakSelection.species}
+                  options={[
+                    ALL_SPECIES,
+                    ...outbreakSpeciesOptions(
+                      outbreakStates ?? [],
+                      outbreakSelection,
+                    ),
+                  ].map((s) => ({ value: s, label: outbreakSpeciesLabel(s) }))}
+                  onChange={(species) => pickOutbreakFilter({ species })}
                 />
               </div>
             </div>

@@ -13,3 +13,5 @@ src/seeder/data/list-of-poultry-farms-in-india.csv.gz
 src/seeder/data/cattle-market.csv.gz
 src/seeder/data/20th-livestock-census-district-level.csv.gz
 src/seeder/data/livestock-census-district-areas.csv.gz
+src/seeder/data/state-wise-avian-influenza-during-2006-2026.csv.gz
+src/seeder/data/state-wise-foot-and-mouth-disease-during-2005-2025.csv.gz

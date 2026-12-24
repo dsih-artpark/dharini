@@ -160,7 +160,7 @@ export default function SamplesListItem({
     EDITABLE_DETAIL_TABS.includes(activeTab || "") &&
     !isAll &&
     user?.roles?.some((userRole) =>
-      ["project-viewer", "lab-admin", "super-admin"].includes(
+      ["project-viewer", "team-admin", "lab-admin", "super-admin"].includes(
         userRole.role?.name,
       ),
     );

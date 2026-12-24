@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAtomValue } from "jotai";
 import { toast } from "react-toastify";
 import { currentWorkspaceAtom } from "@/src/store/currentWorkspaceAtom";
+import PopulationAnalysisCard from "@/src/components/sequencing/population-analysis-card";
 import SequencingHeader from "@/src/components/sequencing/sequencing-header";
 import SequencingRecordsSection from "@/src/components/sequencing/sequencing-records-section";
 import {
@@ -106,7 +107,11 @@ function latestJobForSubmission(
     )[0];
 }
 
-export default function SequencingDashboard() {
+export default function SequencingDashboard({
+  onOpenPopulationAnalysis,
+}: {
+  onOpenPopulationAnalysis: () => void;
+}) {
   const currentWorkspace = useAtomValue(currentWorkspaceAtom);
   const [processingJobs, setProcessingJobs] = useState<
     SequencingProcessingJob[]
@@ -312,6 +317,7 @@ export default function SequencingDashboard() {
         isUploadModalOpen={isUploadModalOpen}
         onOpenUpload={() => setIsUploadModalOpen(true)}
         onCloseUpload={() => setIsUploadModalOpen(false)}
+        onOpenPopulationAnalysis={onOpenPopulationAnalysis}
       />
       <SequencingRecordsSection
         records={sequencingRecords}
@@ -325,6 +331,9 @@ export default function SequencingDashboard() {
           void fetchData(false);
         }}
       />
+      <div className="px-8 pb-10">
+        <PopulationAnalysisCard onOpen={onOpenPopulationAnalysis} />
+      </div>
     </div>
   );
 }

@@ -111,6 +111,18 @@ export class GeoLensController {
     return { success: true, count: data.length, data };
   }
 
+  // ── Disease Outbreaks ───────────────────────────────────────────────────
+
+  @Get('disease-outbreaks')
+  @ApiOperation({
+    summary:
+      'Get avian influenza and FMD figures per state and year: outbreaks, and cases, deaths, susceptible, culled, slaughtered and vaccinated animals by animal category and species',
+  })
+  async getDiseaseOutbreaks() {
+    const data = await this.geoLensService.getDiseaseOutbreaks();
+    return { success: true, count: data.length, data };
+  }
+
   // ── Water Boundaries (GeoJSON) ──────────────────────────────────────────
 
   @Get('water-boundaries')

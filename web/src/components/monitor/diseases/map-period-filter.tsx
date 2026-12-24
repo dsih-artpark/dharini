@@ -106,7 +106,7 @@ const PLAY_STEP_MS = 1500;
 const stepPosition = (i: number, thumbPx: number) =>
   `calc(${thumbPx / 2}px + (100% - ${thumbPx}px) * ${i / 11})`;
 
-function PlayButton({
+export function PlayButton({
   playing,
   onClick,
   unit,
@@ -146,6 +146,7 @@ export default function MapPeriodFilter({
   error = false,
   compact = false,
   playYears = false,
+  label,
   className = "",
 }: {
   value: PeriodSelection;
@@ -166,6 +167,9 @@ export default function MapPeriodFilter({
   // back to overall. Both playbacks then add up (`cumulative`) instead of
   // showing one period at a time (Population analysis)
   playYears?: boolean;
+  // Says what the bar filters, for maps showing another bar next to it. Left
+  // out below xl, where the month slider needs the room
+  label?: string;
   className?: string;
 }) {
   const { year, month } = value;
@@ -326,6 +330,11 @@ export default function MapPeriodFilter({
           : "w-full rounded-xl shadow-lg px-3 py-2.5 flex flex-col gap-2 xl:flex-row xl:items-center xl:gap-4"
       } border border-border bg-surface ${className}`}
     >
+      {label && (
+        <span className="hidden whitespace-nowrap text-xs font-semibold text-text-primary xl:inline">
+          {label}
+        </span>
+      )}
       <div
         className={
           compact
