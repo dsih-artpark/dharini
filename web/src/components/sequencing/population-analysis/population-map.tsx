@@ -1,7 +1,7 @@
 "use client";
 
 // The Population analysis map: a Leaflet street map built for this tab (not
-// the Monitor map). OpenStreetMap tiles, Dharini's official state borders on
+// the Monitor map). A base map (OpenStreetMap by default), Dharini's official state borders on
 // top, the sampled states' districts, and one marker per place:
 //   solid dot    exact collection point (lab samples)
 //   ring         district centre (exact place not known)
@@ -19,7 +19,9 @@ import {
   Tooltip,
   useMap,
 } from "react-leaflet";
+import type { BaseMapKey } from "@/src/app/(dashboard)/geolens/types";
 import { OTHER_STATE_COLOR } from "./analysis-data";
+import BaseMapPicker from "./base-map-picker";
 import { areaKey } from "./district-panel";
 import {
   boundsCentre,
@@ -31,6 +33,53 @@ import {
   type StateBoundary,
 } from "./map-geo";
 import type { PlacePrecision, PopulationSample } from "./types";
+
+type BaseTiles = { url: string; attribution?: string };
+
+// The same map sources as Geolens, bottom layer first. The credits are kept to
+// one line, so they stay clear of the legend and the timeline.
+const BASE_TILES: Record<BaseMapKey, BaseTiles[]> = {
+  osm: [
+    {
+      url: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    },
+  ],
+  satellite: [
+    {
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      attribution:
+        "&copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community",
+    },
+  ],
+  topo: [
+    {
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+      attribution:
+        "&copy; Esri, HERE, Garmin, USGS, OpenStreetMap contributors, and the GIS User Community",
+    },
+  ],
+  terrain: [
+    {
+      url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="http://viewfinderpanoramas.org">SRTM</a> | &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)',
+    },
+  ],
+  // The place names are a layer of their own, over the map
+  streets: [
+    {
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      attribution:
+        "&copy; Esri, HERE, Garmin, OpenStreetMap contributors, and the GIS User Community",
+    },
+    {
+      url: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    },
+  ],
+  blank: [],
+};
 
 const INDIA_BOUNDS: [LatLng, LatLng] = [
   [6.5, 68.0],
@@ -149,6 +198,7 @@ export default function PopulationMap({
   zoomTo: string[] | null;
   onStateClick: (state: string) => void;
 }) {
+  const [baseMap, setBaseMap] = useState<BaseMapKey>("osm");
   const [outline, setOutline] = useState<FeatureCollection | null>(null);
   const [centres, setCentres] = useState<CentreLookup | null>(null);
   const [boundaries, setBoundaries] = useState<Map<string, StateBoundary>>(
@@ -311,12 +361,15 @@ export default function PopulationMap({
 
   const colorOf = (state: string) => colors.get(state) ?? OTHER_STATE_COLOR;
 
+  // Grey borders disappear on aerial imagery.
+  const onImagery = baseMap === "satellite";
+
   const stateStyle = (stateLgd: string) => {
     const name = stateNames.get(stateLgd) ?? "";
     const dimmed = !!focus && focus !== name;
     return {
-      color: "#5b6470",
-      weight: 1.4,
+      color: onImagery ? "#ffffff" : "#5b6470",
+      weight: onImagery ? 2 : 1.4,
       fillColor: "#ffffff",
       // A white wash greys out the states outside the focus; elsewhere a
       // near-invisible fill keeps the whole state clickable.
@@ -333,7 +386,7 @@ export default function PopulationMap({
     if (!carrierAreas.has(key))
       return {
         color: lit ? INK : "#c3c8cd",
-        weight: lit ? 2.5 : 0.6,
+        weight: lit ? 2.5 : onImagery ? 0.4 : 0.6,
         fill: false,
       };
     const color = colorOf(name);
@@ -349,7 +402,7 @@ export default function PopulationMap({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-lg border border-grey-20">
+    <div className="relative h-full w-full overflow-hidden rounded-lg border border-grey-20 bg-white">
       <MapContainer
         bounds={INDIA_BOUNDS}
         minZoom={4}
@@ -358,15 +411,19 @@ export default function PopulationMap({
         className="h-full w-full"
         style={{ background: "#f5f5f3" }}
       >
-        <TileLayer
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        />
+        {/* Keyed, so a new base map also replaces the credit line. */}
+        {BASE_TILES[baseMap].map((tiles, i) => (
+          <TileLayer key={tiles.url} zIndex={i + 1} {...tiles} />
+        ))}
         {outline && (
           <GeoJSON
             data={outline}
             interactive={false}
-            style={{ color: "#8a9099", weight: 0.8, fill: false }}
+            style={{
+              color: onImagery ? "#ffffff" : "#8a9099",
+              weight: 0.8,
+              fill: false,
+            }}
           />
         )}
         {[...boundaries.values()].map((b) => (
@@ -471,6 +528,8 @@ export default function PopulationMap({
         <Camera points={cameraPoints} />
         <SizeWatcher />
       </MapContainer>
+
+      <BaseMapPicker value={baseMap} onChange={setBaseMap} />
 
       <div className="pointer-events-none absolute bottom-6 left-2 z-[1000] rounded-md border border-grey-20 bg-white/95 px-2.5 py-2 text-[11px] text-grey-80 shadow-sm">
         <p className="mb-1 font-semibold text-grey-90">Sample position</p>

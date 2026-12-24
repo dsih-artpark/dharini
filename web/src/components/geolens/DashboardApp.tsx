@@ -39,7 +39,20 @@ import {
   speciesLabel,
 } from "./census/livestockCensus";
 import {
+  combineOutbreakYears,
+  computeOutbreakBins,
+  defaultOutbreakSelection,
+  outbreakMetricOptions,
+  outbreakPeriod,
+  outbreakTitle,
+  outbreakTotal,
+  outbreakYears,
+  type OutbreakSelection,
+} from "./outbreak/diseaseOutbreaks";
+import { OutbreakYearBar } from "./outbreak/OutbreakYearBar";
+import {
   getAllCattleMarkets,
+  getDiseaseOutbreaks,
   getLivestockCensusLayer,
   getAllPoultryFarms,
   getAllWetlands,
@@ -60,6 +73,7 @@ import type {
   GeoLensTab,
   LeafletRefType,
   CattleMarket,
+  DiseaseOutbreakYear,
   LivestockCensusLayerData,
   LivestockMeasure,
   LivestockSpecies,
@@ -255,6 +269,19 @@ export default function App() {
     useState<LivestockSpecies>("cattle");
   const [pickedLivestockMeasure, setPickedLivestockMeasure] =
     useState<LivestockMeasure>("count");
+  const [showOutbreakLayer, setShowOutbreakLayer] = useState(false);
+  const [outbreakSelection, setOutbreakSelection] = useState<OutbreakSelection>(
+    defaultOutbreakSelection("AI"),
+  );
+  // Both fill the same land, so only one of the two is on at a time
+  const toggleLivestockCensusLayer = (on: boolean) => {
+    setShowLivestockCensusLayer(on);
+    if (on) setShowOutbreakLayer(false);
+  };
+  const toggleOutbreakLayer = (on: boolean) => {
+    setShowOutbreakLayer(on);
+    if (on) setShowLivestockCensusLayer(false);
+  };
   const [showBufferPoultry, setShowBufferPoultry] = useState(false);
   const showBirdsLayer = true;
   const [activeBaseMap, setActiveBaseMap] = useState<BaseMapKey>("osm");
@@ -291,6 +318,9 @@ export default function App() {
   const [livestockCensus, setLivestockCensus] =
     useState<LivestockCensusLayerData | null>(null);
   const livestockCensusCacheRef = useRef<LivestockCensusLayerData | null>(null);
+  const [outbreakRows, setOutbreakRows] = useState<
+    DiseaseOutbreakYear[] | null
+  >(null);
   const [globalWetlandsCache, setGlobalWetlandsCache] = useState<Wetland[]>([]);
   const [availableStates, setAvailableStates] = useState<string[]>([]);
   const [selectedState, setSelectedState] = useState("");
@@ -320,6 +350,7 @@ export default function App() {
   const [isCattleMarketLoading, setIsCattleMarketLoading] = useState(false);
   const [isLivestockCensusLoading, setIsLivestockCensusLoading] =
     useState(false);
+  const [isOutbreakLoading, setIsOutbreakLoading] = useState(false);
   const [isWetlandLoading, setIsWetlandLoading] = useState(false);
 
   // Custom memoized state setters to prevent infinite identity-comparison loops
@@ -926,6 +957,75 @@ export default function App() {
   );
   const livestockCensusYear = livestockCensus?.districts[0]?.censusYear;
 
+  // Same for the Outbreak layer: every disease and year comes in one small
+  // request, so changing the tab or a filter doesn't fetch again. An empty
+  // answer (a failed request too) is fetched again the next time it is on.
+  const hasOutbreaks = !!outbreakRows?.length;
+  useEffect(() => {
+    if (!showOutbreakLayer || hasOutbreaks) return;
+
+    let mounted = true;
+    const fetchAll = async () => {
+      setIsOutbreakLoading(true);
+      try {
+        const rows = await getDiseaseOutbreaks();
+        if (mounted) setOutbreakRows(rows);
+      } catch (err) {
+        console.warn("Error loading disease outbreaks:", err);
+        if (mounted) setOutbreakRows([]);
+      } finally {
+        if (mounted) setIsOutbreakLoading(false);
+      }
+    };
+    fetchAll();
+    return () => {
+      mounted = false;
+      // Turned off before the figures arrived: the fetch won't clear it
+      setIsOutbreakLoading(false);
+    };
+  }, [showOutbreakLayer, hasOutbreaks]);
+
+  // All years added up: the panel's filter options come from this whichever
+  // year is picked, so they don't change during playback
+  const outbreakStates = useMemo(
+    () => outbreakRows && combineOutbreakYears(outbreakRows),
+    [outbreakRows],
+  );
+  const outbreakYearSteps = useMemo(
+    () => outbreakYears(outbreakRows ?? [], outbreakSelection),
+    [outbreakRows, outbreakSelection],
+  );
+  const outbreakYear = outbreakSelection.year;
+  const shownOutbreakStates = useMemo(
+    () =>
+      outbreakRows && outbreakYear !== null
+        ? combineOutbreakYears(
+            outbreakRows.filter((r) => r.year === outbreakYear),
+          )
+        : outbreakStates,
+    [outbreakRows, outbreakStates, outbreakYear],
+  );
+  const outbreakBins = useMemo(
+    () =>
+      computeOutbreakBins(
+        (outbreakSelection.year === null ? outbreakStates : outbreakRows) ?? [],
+        outbreakSelection,
+      ),
+    [outbreakRows, outbreakStates, outbreakSelection],
+  );
+  const outbreakMetrics = useMemo(
+    () =>
+      outbreakMetricOptions(outbreakStates ?? [], outbreakSelection.disease),
+    [outbreakStates, outbreakSelection.disease],
+  );
+  const showOutbreakYears =
+    showOutbreakLayer && !!indiaGeoJson && outbreakYearSteps.length > 0;
+  const shownOutbreakPeriod = outbreakPeriod(outbreakYearSteps, outbreakYear);
+  const pickOutbreakYear = useCallback(
+    (year: number | null) => setOutbreakSelection((s) => ({ ...s, year })),
+    [],
+  );
+
   // When National Wetlands is toggled ON, fetch all wetland centroids so the
   // map still gives country-wide wetland coverage even where polygons are sparse.
   useEffect(() => {
@@ -1414,6 +1514,7 @@ export default function App() {
     setShowPoultryLayer(false);
     setShowCattleMarketLayer(false);
     setShowLivestockCensusLayer(false);
+    setShowOutbreakLayer(false);
     toggleSurveillanceSites(false);
     setShowBufferWetlands(false);
     setShowBufferPoultry(false);
@@ -1969,13 +2070,19 @@ export default function App() {
         }
         isCattleMarketLoading={isCattleMarketLoading}
         showLivestockCensusLayer={showLivestockCensusLayer}
-        setShowLivestockCensusLayer={setShowLivestockCensusLayer}
+        setShowLivestockCensusLayer={toggleLivestockCensusLayer}
         isLivestockCensusLoading={isLivestockCensusLoading}
         livestockSpecies={livestockSpecies}
         setLivestockSpecies={setLivestockSpecies}
         hasLivestockDensity={hasLivestockDensity}
         livestockMeasure={livestockMeasure}
         setLivestockMeasure={setPickedLivestockMeasure}
+        showOutbreakLayer={showOutbreakLayer}
+        setShowOutbreakLayer={toggleOutbreakLayer}
+        isOutbreakLoading={isOutbreakLoading}
+        outbreakStates={outbreakStates}
+        outbreakSelection={outbreakSelection}
+        setOutbreakSelection={setOutbreakSelection}
       />
     );
   } else if (geoTab === "compare") {
@@ -2086,6 +2193,14 @@ export default function App() {
                     measure: livestockMeasure,
                     bins: livestockCensusBins,
                   }}
+                  diseaseOutbreak={{
+                    show: showOutbreakLayer,
+                    states: shownOutbreakStates,
+                    selection: outbreakSelection,
+                    metrics: outbreakMetrics,
+                    period: outbreakYear === null ? null : shownOutbreakPeriod,
+                    bins: outbreakBins,
+                  }}
                   showHeatmap={heatmapOn}
                   showBuffer={showBuffer}
                   viewportZoom={viewportZoom}
@@ -2097,6 +2212,7 @@ export default function App() {
                     ...(isPoultryLoading ? ["poultry farms"] : []),
                     ...(isCattleMarketLoading ? ["cattle markets"] : []),
                     ...(isLivestockCensusLoading ? ["livestock census"] : []),
+                    ...(isOutbreakLoading ? ["outbreaks"] : []),
                   ]}
                   indiaGeoJson={indiaGeoJson}
                   waterBoundariesData={displayWaterBoundariesData}
@@ -2184,8 +2300,8 @@ export default function App() {
                 )}
 
                 {/* Bottom of the map: the legend and status pills, with the
-                    surveillance year/month bar under them while that layer
-                    is on (on every tab). One column, so the bar lifts the
+                    outbreak year bar and surveillance year/month bar under
+                    them while those layers are on (on every tab). One column, so the bar lifts the
                     rest clear of it whether it takes one row or two. The
                     wrapper ignores pointer events so the map can still be
                     dragged between them. */}
@@ -2201,6 +2317,14 @@ export default function App() {
                           ? {
                               title: `${speciesLabel(livestockSpecies)} per ${livestockMeasure === "density" ? "km²" : "district"}${livestockCensusYear ? ` (${livestockCensusYear})` : ""}`,
                               bins: livestockCensusBins,
+                            }
+                          : null
+                      }
+                      diseaseOutbreak={
+                        showOutbreakLayer && indiaGeoJson
+                          ? {
+                              title: `${outbreakTitle(outbreakSelection, " per state")}${shownOutbreakPeriod ? ` (${shownOutbreakPeriod})` : ""}`,
+                              bins: outbreakBins,
                             }
                           : null
                       }
@@ -2229,7 +2353,7 @@ export default function App() {
                         map attribution in the corner */}
                     <div
                       className={`flex flex-col items-end gap-1.5 ${
-                        showSurveillanceSites ? "" : "mb-3"
+                        showSurveillanceSites || showOutbreakYears ? "" : "mb-3"
                       }`}
                     >
                       {/* The forecast grid loads per week, so say when it's on its way */}
@@ -2267,11 +2391,33 @@ export default function App() {
                     </div>
                   </div>
 
+                  {showOutbreakYears && (
+                    <div
+                      className={`flex justify-center ${showSurveillanceSites ? "" : "mb-3"}`}
+                    >
+                      <OutbreakYearBar
+                        // A new tab starts over, stopping playback
+                        key={outbreakSelection.disease}
+                        title={outbreakTitle(outbreakSelection)}
+                        years={outbreakYearSteps}
+                        year={outbreakYear}
+                        period={shownOutbreakPeriod}
+                        {...outbreakTotal(
+                          shownOutbreakStates ?? [],
+                          outbreakSelection,
+                        )}
+                        onYearChange={pickOutbreakYear}
+                      />
+                    </div>
+                  )}
                   {showSurveillanceSites && (
                     // mb-3 keeps the bar clear of the map attribution
                     <div className="mb-3 flex justify-center">
                       <MapPeriodFilter
                         compact
+                        label={
+                          showOutbreakYears ? "Surveillance sites" : undefined
+                        }
                         value={surveillancePeriod}
                         years={SURVEILLANCE_YEARS}
                         months={SURVEILLANCE_MONTHS}

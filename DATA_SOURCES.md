@@ -16,7 +16,7 @@ Last reviewed: 2026-10-21.
 | [Wetland inventory](#wetland-inventory)         | `backend/src/seeder/data/wetlands_merged.csv.gz`              | National Wetland Inventory and Assessment, MoEFCC and ISRO | Free reuse with credit (portal terms)         |
 | [India state outlines](#india-state-outlines)   | `web/public/maps/india.geojson`                               | SimpleMaps                                                 | CC-BY-4.0                                     |
 
-Three map layers ship without data; see
+Four map layers ship without data; see
 [Layers you supply yourself](#layers-you-supply-yourself).
 
 ---
@@ -134,7 +134,7 @@ Three map layers ship without data; see
 ## Layers you supply yourself
 
 Dharini and its Docker images do not include poultry farm or livestock market
-lists, or livestock census counts. To show these layers, put your own files in the
+lists, livestock census counts, or disease outbreak figures. To show these layers, put your own files in the
 [`geolens-data`](geolens-data/README.md) folder; the README there has the steps.
 Use data you have the right to use, and leave phone numbers and email addresses
 empty unless you have a lawful basis to store them.
@@ -145,6 +145,8 @@ empty unless you have a lawful basis to store them.
 | Livestock markets | `cattle-market.csv`                  | `market_name`, `operating_day`, `latitude`, `longitude`, `lgd_district`, `district`, `lgd_state`, `state`, and optionally `remark` (ignored) | `bio_cattle_markets` |
 | Livestock census  | `20th-livestock-census-district-level.csv` | `year`, `state.lgd_code`, `state.name`, `district.lgd_code`, `district.name`, `locality` (rural/urban), `sex` (male/female), `species`, `count`, read by header name in any order; other columns are ignored | `bio_livestock_census` |
 | Livestock census, density (optional) | `livestock-census-district-areas.csv` | `year`, `district.lgd_code`, `area_sq_km`, `note` (may be empty), read by header name in any order; other columns are ignored | `bio_livestock_census_areas` |
+| Outbreak, avian influenza | `state-wise-avian-influenza-during-2006-2026.csv` | `state.lgd_code`, `state.name`, `year`, `semester` (jan-jun/jul-dec), `serotype` (may be empty), `animal.category` (domestic/wild/both animal categories), `species` (may be empty), `metric`, `value`, read by header name in any order; other columns are ignored | `bio_disease_outbreaks` |
+| Outbreak, foot and mouth disease | `state-wise-foot-and-mouth-disease-during-2005-2025.csv` | The same as avian influenza | `bio_disease_outbreaks` |
 
 The livestock census layer shades each district by head count, so its
 `district.lgd_code` values must be Local Government Directory district codes;
@@ -156,6 +158,23 @@ where the census counts two districts as one, give their combined area. Do not
 measure it from the map's outlines, which are newer than the 2019 census. A
 district without a row has no density. `note` is shown when hovering over the
 district, for example to say that its density needs care.
+
+The outbreak layer shades each state by the picked metric, for one year or all
+years added up: `cases` (the default), `deaths`, `susceptible`,
+`killed_and_disposed_of` or `vaccinated`. `outbreaks` is only shown on hover, because it mostly has no
+species. `slaughtered` is loaded but not shown. `state.lgd_code` must be a Local
+Government Directory state code. Rows with an empty `value` were not reported and
+are left out; a 0 is kept. The layer was built for WAHIS data from the
+[World Organisation for Animal Health](https://wahis.woah.org/#/dashboards/qd-dashboard)
+(WOAH). WAHIS's [terms](https://wahis.woah.org/#/tnc) allow it to be stored,
+reproduced and adapted with credit and the disclaimer below, but do not mention
+redistributing it, so the files are not in this repository. The map's
+credit names WOAH: change it if you load data from another source.
+
+> The World Organisation for Animal Health (WOAH) bears no responsibility for the
+> integrity or accuracy of the data contained herein, in particular due, but not
+> limited to, any deletion, manipulation, or reformatting of data that may have
+> occurred beyond its control.
 
 ---
 

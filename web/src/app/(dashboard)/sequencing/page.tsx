@@ -64,8 +64,9 @@ function SequencingScreens() {
     () => new Set([view]),
   );
   // Whether the history entry before this screen is the Overview, i.e. the
-  // screen was opened from its card. A reload or a shared link has none, so
-  // the back link then replaces the screen instead of leaving the site.
+  // screen was opened from its card. After a reload, a shared link or a move
+  // from one screen to the other it isn't, so the back link then replaces the
+  // screen instead of going back.
   const openedFromOverview = useRef(false);
   const isMounted = (screen: OverviewTarget) =>
     opened.has(screen) || view === screen;
@@ -80,7 +81,7 @@ function SequencingScreens() {
 
   const openScreen = (screen: OverviewTarget) => {
     setOpened((current) => new Set(current).add(screen));
-    openedFromOverview.current = true;
+    openedFromOverview.current = view === "overview";
     router.push(hrefFor(screen), { scroll: false });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -98,7 +99,9 @@ function SequencingScreens() {
       {isMounted("sequencing") && (
         <div hidden={view !== "sequencing"}>
           <BackToOverview onClick={backToOverview} />
-          <SequencingDashboard />
+          <SequencingDashboard
+            onOpenPopulationAnalysis={() => openScreen("population-analysis")}
+          />
         </div>
       )}
       {isMounted("population-analysis") && (

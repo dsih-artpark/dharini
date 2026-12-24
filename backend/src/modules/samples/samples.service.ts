@@ -2275,6 +2275,7 @@ export class SamplesService {
     // administersWorkspace-based check anyway.
     const allowedRoleNames = new Set([
       'project-viewer',
+      'team-admin',
       'lab-admin',
       'super-admin',
       'workspace-admin',

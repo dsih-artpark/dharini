@@ -1,0 +1,5 @@
+state.lgd_code,state.ID,state.name,year,semester,serotype,animal.category,species,metric,value,unit,sourceDocument
+29,state_29,KARNATAKA,2020,jan-jun,H5N1,both animal categories,,outbreaks,2.0,,
+29,state_29,KARNATAKA,2020,jan-jun,H5N1,domestic,birds,cases,150.0,animal,
+29,state_29,KARNATAKA,2020,jan-jun,H5N1,domestic,birds,deaths,120.0,animal,
+29,state_29,KARNATAKA,2020,jan-jun,H5N1,wild,house crow,cases,4.0,animal,

@@ -6,6 +6,7 @@ import type {
   BirdObservation,
   CattleMarket,
   CustomGeoJson,
+  DiseaseOutbreakState,
   LeafletRefType,
   LivestockCensusDistrict,
   LivestockCensusLayerData,
@@ -43,6 +44,18 @@ import {
   speciesLabel,
   type CensusBin,
 } from "./census/livestockCensus";
+import {
+  ALL_SPECIES,
+  OUTLINE_STATES,
+  WAHIS_URL,
+  outbreakBySpecies,
+  outbreakDiseaseName,
+  outbreakFigure,
+  outbreakMetric,
+  outbreakSpeciesLabel,
+  type OutbreakMetricOptions,
+  type OutbreakSelection,
+} from "./outbreak/diseaseOutbreaks";
 
 // Site names are typed in by users; escape them before they go into HTML
 const escapeHtml = (text: string) =>
@@ -777,6 +790,157 @@ function LivestockCensusLayer({
   return null;
 }
 
+/** Hover card for one state: each of the disease's metrics for the selection,
+ *  the picked one in bold and per species for comparison, then all outbreaks,
+ *  which the filters don't apply to. */
+const outbreakTooltipHtml = (
+  stateName: string,
+  state: DiseaseOutbreakState | undefined,
+  { disease, metric, category, species }: OutbreakSelection,
+  metrics: OutbreakMetricOptions,
+  period: string | null,
+) => {
+  const grey = "color: #7f8c8d; font-size: 10px;";
+  const n = (v: number | null) =>
+    v === null ? "not reported" : v.toLocaleString();
+  const line = (label: string, value: string, bold = false) =>
+    `<div style="display: flex; justify-content: space-between; gap: 12px; ${bold ? "font-weight: 700;" : ""}"><span>${label}</span><span>${value}</span></div>`;
+
+  // Over all years, the state's own first and last
+  const shownPeriod =
+    period ?? (state ? `${state.firstYear}–${state.lastYear}` : "");
+  const shown = metrics.map((m) => ({
+    ...m,
+    figure: state
+      ? outbreakFigure(state, { metric: m.value, category, species })
+      : null,
+  }));
+  const picked = [
+    category === "all" ? "" : category === "wild" ? "Wild" : "Domestic",
+    escapeHtml(outbreakSpeciesLabel(species)),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const figures = shown.every((s) => s.figure === null)
+    ? `<div style="${grey} margin-top: 4px;">${picked}: nothing reported</div>`
+    : `<div style="${grey} margin-top: 4px;">${picked}</div>
+        ${shown.map((s) => line(s.label, n(s.figure), s.value === metric)).join("")}`;
+  const bySpecies = (
+    state ? outbreakBySpecies(state, { metric, category }) : []
+  )
+    .map((s) =>
+      line(
+        escapeHtml(outbreakSpeciesLabel(s.species)),
+        n(s.value),
+        s.species === species,
+      ),
+    )
+    .join("");
+  const section = (body: string) =>
+    `<div style="border-top: 1px solid #ecf0f1; margin-top: 4px; padding-top: 3px; font-size: 10px; color: #2c3e50;">${body}</div>`;
+
+  return `<div style="font-family: 'Inter', sans-serif; font-size: 11px; padding: 4px 6px; min-width: 190px;">
+    <strong style="color: #2c3e50;">${escapeHtml(stateName)}</strong>
+    <div style="${grey}">${outbreakDiseaseName(disease)}${shownPeriod ? ` · ${shownPeriod}` : ""}</div>
+    ${figures}
+    ${bySpecies ? section(`<div style="${grey}">${outbreakMetric(metric).label} by species</div>${bySpecies}`) : ""}
+    ${state ? section(line(`Outbreaks${category === "all" && species === ALL_SPECIES ? "" : " (all species)"}`, n(state.outbreaks))) : ""}
+  </div>`;
+};
+
+/**
+ * Outbreak: every state filled by the picked metric for the picked disease,
+ * animal category and species (bins shared with the legend), grey where it
+ * wasn't reported. Fills the same outlines the map draws its state borders
+ * from, behind the other vector layers.
+ */
+function DiseaseOutbreakLayer({
+  L,
+  useMap,
+  states,
+  outlines,
+  selection,
+  metrics,
+  period,
+  bins,
+}: {
+  L: typeof Leaflet;
+  useMap: () => Leaflet.Map;
+  states: DiseaseOutbreakState[];
+  outlines: CustomGeoJson;
+  selection: OutbreakSelection;
+  metrics: OutbreakMetricOptions;
+  period: string | null;
+  bins: CensusBin[];
+}) {
+  const map = useMap();
+
+  const layerRef = useRef<Leaflet.GeoJSON | null>(null);
+
+  useEffect(() => {
+    const layer = L.geoJSON(
+      outlines as unknown as Parameters<typeof L.geoJSON>[0],
+      {
+        attribution: `Outbreaks: <a href="${WAHIS_URL}">WOAH WAHIS</a>, modified`,
+        style: CENSUS_OUTLINE,
+        onEachFeature: (_, l) => {
+          l.bindTooltip("", { sticky: true });
+          l.on({
+            mouseover: (e) =>
+              (e.target as Leaflet.Path).setStyle({
+                weight: 3,
+                color: "#2c3e50",
+              }),
+            mouseout: (e) =>
+              (e.target as Leaflet.Path).setStyle(CENSUS_OUTLINE),
+          });
+        },
+      },
+    );
+    layer.addTo(map);
+    layer.bringToBack();
+    layerRef.current = layer;
+    return () => {
+      layer.remove();
+      layerRef.current = null;
+    };
+  }, [L, map, outlines]);
+
+  // Repaints the same outlines, so the year can play without flicker and an
+  // open hover card follows it
+  useEffect(() => {
+    const byState = new Map(
+      states
+        .filter((s) => s.disease === selection.disease)
+        .map((s) => [s.lgdStateCode, s]),
+    );
+    layerRef.current?.eachLayer((l) => {
+      const path = l as Leaflet.Path & {
+        feature: { properties: { id: string; name: string } };
+      };
+      const { id, name } = path.feature.properties;
+      const state = byState.get(OUTLINE_STATES[id]?.lgd);
+      const value = state ? outbreakFigure(state, selection) : null;
+      path.setStyle({
+        fillColor:
+          value === null ? CENSUS_NO_DATA_COLOR : censusColor(value, bins),
+        fillOpacity: value === null ? 0.35 : 0.75,
+      });
+      path.setTooltipContent(
+        outbreakTooltipHtml(
+          OUTLINE_STATES[id]?.name ?? name,
+          state,
+          selection,
+          metrics,
+          period,
+        ),
+      );
+    });
+  }, [L, map, outlines, states, selection, metrics, period, bins]);
+
+  return null;
+}
+
 function NativeCattleMarketClusterLayer({
   L,
   useMap,
@@ -932,6 +1096,18 @@ interface DashboardMapProps {
     measure: LivestockMeasure;
     bins: CensusBin[];
   };
+  /** Outbreak: the figures per state (null until loaded), what is picked and
+   *  its colour bins. Drawn on indiaGeoJson while `show` is on. */
+  diseaseOutbreak?: {
+    show: boolean;
+    states: DiseaseOutbreakState[] | null;
+    selection: OutbreakSelection;
+    /** The metrics the hover card lists, and the picked year in words (null
+     *  for all years). */
+    metrics: OutbreakMetricOptions;
+    period: string | null;
+    bins: CensusBin[];
+  };
   showHeatmap: boolean;
   showBuffer: boolean;
   viewportZoom: number;
@@ -990,6 +1166,7 @@ export function DashboardMap(props: DashboardMapProps) {
     showBufferPoultry,
     showCattleMarketLayer,
     livestockCensus,
+    diseaseOutbreak,
     showHeatmap,
     showBuffer,
     // viewportZoom, removed to satisfy ESLint
@@ -1162,6 +1339,9 @@ export function DashboardMap(props: DashboardMapProps) {
               center={[20.59, 78.96]}
               zoom={5}
               zoomControl={false}
+              // The blank base map has no tiles to set this, and the marker
+              // clusters can't be drawn without it
+              maxZoom={18}
               preferCanvas
               style={{ height: "100%", width: "100%" }}
             >
@@ -1176,10 +1356,12 @@ export function DashboardMap(props: DashboardMapProps) {
                 />
               )}
               <ResizeWatcher useMap={useMap} />
+              {/* Credits short enough for one line, so the year bars at the bottom
+                  of the map don't cover them */}
               {activeBaseMap === "satellite" && (
                 <TileLayer
                   url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                  attribution="Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community"
+                  attribution="&copy; Esri, Vantor, Earthstar Geographics, and the GIS User Community"
                 />
               )}
               {activeBaseMap === "osm" && (
@@ -1191,8 +1373,34 @@ export function DashboardMap(props: DashboardMapProps) {
               {activeBaseMap === "topo" && (
                 <TileLayer
                   url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}"
-                  attribution="Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ, TomTom, Intermap, iPC, USGS, FAO, NPS, NRCAN, GeoBase, Kadaster NL, Ordnance Survey, Esri Japan, METI, Esri China (Hong Kong), and the GIS User Community"
+                  attribution="&copy; Esri, HERE, Garmin, USGS, OpenStreetMap contributors, and the GIS User Community"
                 />
+              )}
+
+              {/* This and streets are the Monitor map's (leaflet-map-renderer.tsx) */}
+              {activeBaseMap === "terrain" && (
+                <TileLayer
+                  url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+                  attribution='Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="http://viewfinderpanoramas.org">SRTM</a> | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)'
+                  // OpenTopoMap's deepest level; zoomed in further, it is enlarged
+                  maxNativeZoom={17}
+                />
+              )}
+              {/* Esri's light grey map: CARTO's needs an API key. Its place names
+                  are a layer of their own, and its deepest level is 16. */}
+              {activeBaseMap === "streets" && (
+                <>
+                  <TileLayer
+                    url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+                    attribution="&copy; Esri, HERE, Garmin, OpenStreetMap contributors, and the GIS User Community"
+                    maxNativeZoom={16}
+                  />
+                  <TileLayer
+                    url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                    maxNativeZoom={16}
+                    zIndex={2}
+                  />
+                </>
               )}
 
               {indiaGeoJson && (
@@ -1297,6 +1505,21 @@ export function DashboardMap(props: DashboardMapProps) {
                   bins={livestockCensus.bins}
                 />
               )}
+
+              {diseaseOutbreak?.show &&
+                diseaseOutbreak.states &&
+                indiaGeoJson && (
+                  <DiseaseOutbreakLayer
+                    L={L}
+                    useMap={useMap}
+                    states={diseaseOutbreak.states}
+                    outlines={indiaGeoJson}
+                    selection={diseaseOutbreak.selection}
+                    metrics={diseaseOutbreak.metrics}
+                    period={diseaseOutbreak.period}
+                    bins={diseaseOutbreak.bins}
+                  />
+                )}
 
               {(showPoultryLayer || showBufferPoultry) && (
                 <NativePoultryClusterLayer

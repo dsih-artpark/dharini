@@ -554,11 +554,11 @@ export default function SiteMap({
         layerName: config.layerName,
         sites: config.farmTypes
           ? regionData.filter((r) =>
-            (config.farmTypes as string[]).includes(r.farmType ?? ""),
-          )
+              (config.farmTypes as string[]).includes(r.farmType ?? ""),
+            )
           : regionData.filter(
-            (r) => !ALL_KNOWN_FARM_TYPES.includes(r.farmType ?? ""),
-          ),
+              (r) => !ALL_KNOWN_FARM_TYPES.includes(r.farmType ?? ""),
+            ),
       })),
     [regionData],
   );
@@ -697,11 +697,21 @@ export default function SiteMap({
                 url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
               />
             )}
+            {/* Esri's light grey map: CARTO's needs an API key. Its place names
+                are a layer of their own, and its deepest level is 16. */}
             {baseLayer === "Streets (Light)" && (
-              <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
-              />
+              <>
+                <TileLayer
+                  attribution="&copy; Esri, HERE, Garmin, OpenStreetMap contributors, and the GIS User Community"
+                  url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+                  maxNativeZoom={16}
+                />
+                <TileLayer
+                  url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}"
+                  maxNativeZoom={16}
+                  zIndex={2}
+                />
+              </>
             )}
 
             {/* Site Layers (from API data) — driven by SITE_LAYER_CONFIG */}

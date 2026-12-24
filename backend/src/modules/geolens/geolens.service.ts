@@ -7,6 +7,7 @@ import { BioPoultryFarm } from 'src/entities/bio-poultry-farm.entity';
 import { BioWaterBoundary } from 'src/entities/bio-water-boundary.entity';
 import { BioCattleMarket } from 'src/entities/bio-cattle-market.entity';
 import { BioLivestockCensus } from 'src/entities/bio-livestock-census.entity';
+import { BioDiseaseOutbreak } from 'src/entities/bio-disease-outbreak.entity';
 import { Site } from 'src/entities/site.entity';
 import { Disease } from 'src/entities/disease.entity';
 import { Project } from 'src/entities/project.entity';
@@ -35,6 +36,26 @@ export interface LivestockCensusDistrict {
   species: Record<string, LivestockCounts>;
 }
 
+/** One species' figures in a state. */
+export interface OutbreakSpeciesFigures {
+  /** "domestic" or "wild". */
+  animalCategory: string;
+  species: string;
+  /** Animals counted, by the source's metric (cases, deaths, susceptible,
+   *  vaccinated...). A metric that was never reported is left out. */
+  figures: Record<string, number>;
+}
+
+/** One disease's figures in one state and year. */
+export interface DiseaseOutbreakYear {
+  disease: string;
+  lgdStateCode: string;
+  year: number;
+  /** Outbreaks across all species; the source rarely splits them. */
+  outbreaks: number | null;
+  species: OutbreakSpeciesFigures[];
+}
+
 @Injectable()
 export class GeoLensService {
   constructor(
@@ -48,6 +69,8 @@ export class GeoLensService {
     private cattleMarketRepo: Repository<BioCattleMarket>,
     @InjectRepository(BioLivestockCensus)
     private livestockCensusRepo: Repository<BioLivestockCensus>,
+    @InjectRepository(BioDiseaseOutbreak)
+    private diseaseOutbreakRepo: Repository<BioDiseaseOutbreak>,
     @InjectRepository(Site)
     private siteRepo: Repository<Site>,
     @InjectRepository(Disease)
@@ -263,6 +286,76 @@ export class GeoLensService {
       };
     }
     return Array.from(byDistrict.values());
+  }
+
+  // ── Disease Outbreaks ───────────────────────────────────────────────────
+
+  /**
+   * Each disease's figures per state and year, summed over its half-years and
+   * serotypes. Animal counts (cases, deaths, vaccinated...) are split by
+   * animal category and species; outbreaks are one total, because the source
+   * mostly counts them without a species.
+   *
+   * Daman and Diu (LGD 25) and Dadra and Nagar Haveli (26) merged into 38 in
+   * 2020. Their earlier figures are added to 38, the only one of the three
+   * the map has an outline for.
+   */
+  async getDiseaseOutbreaks(): Promise<DiseaseOutbreakYear[]> {
+    const rows: {
+      disease: string;
+      lgdStateCode: string;
+      animalCategory: string;
+      species: string;
+      metric: string;
+      year: number;
+      value: string;
+    }[] = await this.diseaseOutbreakRepo.query(`
+      SELECT o.disease, s.code AS "lgdStateCode", o.year, o."animalCategory",
+             o.species, o.metric, SUM(o.value) AS value
+      FROM bio_disease_outbreaks o
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN o."lgdStateCode" IN ('25', '26') THEN '38'
+                    ELSE o."lgdStateCode" END AS code
+      ) s
+      GROUP BY o.disease, s.code, o.year, o."animalCategory", o.species, o.metric
+      ORDER BY o.disease, s.code, o.year, o."animalCategory", o.species, o.metric
+    `);
+
+    const byStateYear = new Map<string, DiseaseOutbreakYear>();
+    for (const r of rows) {
+      const key = `${r.disease}|${r.lgdStateCode}|${r.year}`;
+      let state = byStateYear.get(key);
+      if (!state) {
+        state = {
+          disease: r.disease,
+          lgdStateCode: r.lgdStateCode,
+          year: r.year,
+          outbreaks: null,
+          species: [],
+        };
+        byStateYear.set(key, state);
+      }
+
+      const value = Number(r.value); // SUM comes back as a bigint string
+      if (r.metric === 'outbreaks') {
+        state.outbreaks = (state.outbreaks ?? 0) + value;
+        continue;
+      }
+      if (!r.species) continue;
+      let entry = state.species.find(
+        (s) => s.animalCategory === r.animalCategory && s.species === r.species,
+      );
+      if (!entry) {
+        entry = {
+          animalCategory: r.animalCategory,
+          species: r.species,
+          figures: {},
+        };
+        state.species.push(entry);
+      }
+      entry.figures[r.metric] = value;
+    }
+    return Array.from(byStateYear.values());
   }
 
   // ── Water Boundaries (GeoJSON) ──────────────────────────────────────────

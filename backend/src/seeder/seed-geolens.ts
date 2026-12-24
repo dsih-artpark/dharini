@@ -2,8 +2,8 @@
  * GeoLens Data Seeder
  *
  * Seeds the bio_wetlands, bio_poultry_farms, bio_cattle_markets,
- * bio_livestock_census, bio_livestock_census_areas and bio_water_boundaries
- * tables from the CSV/GeoJSON files in src/seeder/data/, plus the folder named
+ * bio_livestock_census, bio_livestock_census_areas, bio_disease_outbreaks and
+ * bio_water_boundaries tables from the CSV/GeoJSON files in src/seeder/data/, plus the folder named
  * by GEOLENS_DATA_DIR when that is set.
  *
  * Runs automatically in the background after the API starts listening (see
@@ -26,9 +26,8 @@ const DATA_DIR = path.resolve(process.cwd(), 'src/seeder/data');
 /**
  * Optional second source folder, set with GEOLENS_DATA_DIR. It is searched
  * before DATA_DIR, so a deployment can supply files that are not in the image
- * (the poultry-farm, cattle-market and livestock-census lists) by mounting a
- * folder, and can
- * also replace a bundled file. Unset by default.
+ * (the poultry-farm, cattle-market, livestock-census and disease-outbreak
+ * lists) by mounting a folder, and can also replace a bundled file. Unset by default.
  */
 const EXTRA_DATA_DIR = process.env.GEOLENS_DATA_DIR?.trim()
   ? path.resolve(process.env.GEOLENS_DATA_DIR.trim())
@@ -624,7 +623,125 @@ async function seedLivestockCensusAreas(ds: DataSource): Promise<void> {
   });
 }
 
-// ─── 6. Seed Water Boundaries (GeoJSON) ─────────────────────────────────────
+// ─── 6. Seed Disease Outbreaks ──────────────────────────────────────────────
+const DISEASE_OUTBREAK_FILES = [
+  { disease: 'AI', file: 'state-wise-avian-influenza-during-2006-2026.csv' },
+  {
+    disease: 'FMD',
+    file: 'state-wise-foot-and-mouth-disease-during-2005-2025.csv',
+  },
+];
+
+/** Source columns read, by header name, so their order in the file is free. */
+const DISEASE_OUTBREAK_COLUMNS = [
+  'state.lgd_code',
+  'state.name',
+  'year',
+  'semester',
+  'serotype',
+  'animal.category',
+  'species',
+  'metric',
+  'value',
+] as const;
+
+async function seedDiseaseOutbreaks(ds: DataSource): Promise<void> {
+  const sources = DISEASE_OUTBREAK_FILES.flatMap(({ disease, file }) => {
+    const source = resolveSource(file);
+    if (source) return [{ disease, file, source }];
+    console.log(
+      `  ⚠ ${file}(.gz) not found in ${searchedDirs()}, skipping ${disease}.`,
+    );
+    return [];
+  });
+  if (!sources.length) return;
+
+  await seedTableOnce(ds, 'bio_disease_outbreaks', async (query) => {
+    for (const { disease, file, source } of sources) {
+      console.log(`  📄 Reading ${path.basename(source.path)}...`);
+      const lines = readSourceText(source)
+        .split(/\r?\n/)
+        .filter((l) => l.trim());
+
+      const header = parseCsvLine(lines[0] || '');
+      const missing = DISEASE_OUTBREAK_COLUMNS.filter(
+        (c) => !header.includes(c),
+      );
+      if (missing.length) {
+        throw new Error(`${file} is missing column(s): ${missing.join(', ')}`);
+      }
+
+      const rows: unknown[][] = [];
+      let notReported = 0;
+      let skipped = 0;
+      for (const line of lines.slice(1)) {
+        const cols = parseCsvLine(line);
+        const get = (name: (typeof DISEASE_OUTBREAK_COLUMNS)[number]) =>
+          (cols[header.indexOf(name)] || '').trim();
+
+        // The source lists every figure WAHIS asks for; a blank value means
+        // it was not reported, which is not the same as 0
+        if (!get('value')) {
+          notReported++;
+          continue;
+        }
+
+        const year = Number(get('year'));
+        const value = Number(get('value'));
+        const lgdStateCode = get('state.lgd_code').substring(0, 10);
+        const semester = get('semester').toLowerCase().substring(0, 10);
+        const animalCategory = get('animal.category')
+          .toLowerCase()
+          .substring(0, 30);
+        const metric = get('metric').toLowerCase().substring(0, 30);
+        if (
+          !Number.isInteger(year) ||
+          !Number.isInteger(value) ||
+          value < 0 ||
+          !lgdStateCode ||
+          !semester ||
+          !animalCategory ||
+          !metric
+        ) {
+          skipped++;
+          continue;
+        }
+
+        rows.push([
+          disease,
+          lgdStateCode,
+          get('state.name').substring(0, 100),
+          year,
+          semester,
+          get('serotype').substring(0, 50),
+          animalCategory,
+          get('species').toLowerCase().substring(0, 50),
+          metric,
+          value,
+        ]);
+      }
+
+      const BATCH = 1000;
+      for (let i = 0; i < rows.length; i += BATCH) {
+        const batch = rows.slice(i, i + BATCH);
+        const values = batch.map(
+          (row, r) =>
+            `(${row.map((_, c) => `$${r * row.length + c + 1}`).join(', ')})`,
+        );
+        await query(
+          `INSERT INTO bio_disease_outbreaks (disease, "lgdStateCode", "stateName", year, semester, serotype, "animalCategory", species, metric, value)
+           VALUES ${values.join(', ')}`,
+          batch.flat(),
+        );
+      }
+      console.log(
+        `  ✅ Seeded ${rows.length} ${disease} outbreak rows (${notReported} without a value left out${skipped ? `, ${skipped} invalid rows skipped` : ''}).`,
+      );
+    }
+  });
+}
+
+// ─── 7. Seed Water Boundaries (GeoJSON) ─────────────────────────────────────
 async function seedWaterBoundaries(ds: DataSource): Promise<void> {
   const source = resolveSource('india_natural_water_only.geojson');
   if (!source) {
@@ -741,6 +858,7 @@ const LAYERS: [label: string, seed: (ds: DataSource) => Promise<void>][] = [
   ['Cattle Markets', seedCattleMarkets],
   ['Livestock Census', seedLivestockCensus],
   ['Livestock Census Areas', seedLivestockCensusAreas],
+  ['Disease Outbreaks', seedDiseaseOutbreaks],
   ['Water Boundaries', seedWaterBoundaries],
 ];
 

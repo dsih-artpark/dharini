@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type React from "react";
 
 /** Small building blocks shared by the GeoLens tab panels. */
@@ -88,6 +89,56 @@ export function Segmented<T extends string>({
         );
       })}
     </div>
+  );
+}
+
+/** A labelled dropdown. */
+export function SelectField<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  hideLabel = false,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  /** For a select whose section title already names it; the label is then for
+   *  screen readers only. */
+  hideLabel?: boolean;
+}) {
+  return (
+    <>
+      <label
+        htmlFor={id}
+        className={hideLabel ? "sr-only" : "text-xs text-grey-60"}
+      >
+        {label}
+      </label>
+      {/* Our own chevron: the browser's sits flush against the border */}
+      <div className="relative">
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value as T)}
+          className="h-9 w-full min-w-0 appearance-none rounded-lg border border-grey-30 bg-white pl-2.5 pr-8 text-[13px] text-grey-80"
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown
+          size={14}
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-grey-60"
+        />
+      </div>
+    </>
   );
 }
 

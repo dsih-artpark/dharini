@@ -33,6 +33,8 @@ interface MapLegendProps {
   riskStatuses?: RiskStatus[];
   /** Livestock census layer: what it is shaded by and its colour bins. */
   livestockCensus?: { title: string; bins: CensusBin[] } | null;
+  /** Outbreak layer: the same. */
+  diseaseOutbreak?: { title: string; bins: CensusBin[] } | null;
 }
 
 function Dot({ color }: { color: string }) {
@@ -79,6 +81,7 @@ export function MapLegend(props: MapLegendProps) {
     forecastGrid = null,
     riskStatuses = [],
     livestockCensus = null,
+    diseaseOutbreak = null,
   } = props;
   const [open, setOpen] = useState(true);
 
@@ -118,8 +121,12 @@ export function MapLegend(props: MapLegendProps) {
         Cattle market
       </Row>,
     );
-  if (livestockCensus && livestockCensus.bins.length > 0) {
-    // Highest first, like the map's darkest districts reading first
+  // The layers that shade areas, each with its title and colour bins
+  for (const [key, shaded] of [
+    ["census", livestockCensus],
+    ["outbreak", diseaseOutbreak],
+  ] as const) {
+    if (!shaded || shaded.bins.length === 0) continue;
     const swatch = (color: string, opacity = 1) => (
       <span
         aria-hidden="true"
@@ -128,15 +135,18 @@ export function MapLegend(props: MapLegendProps) {
       />
     );
     layerRows.push(
-      <div key="census" className="flex flex-col gap-1">
-        <span className="font-semibold">{livestockCensus.title}</span>
-        {[...livestockCensus.bins].reverse().map((bin) => (
-          // At the map's fill opacity, so the swatch matches the districts
+      <div key={key} className="flex flex-col gap-1">
+        <span className="font-semibold">{shaded.title}</span>
+        {/* Highest first, like the map's darkest areas reading first */}
+        {[...shaded.bins].reverse().map((bin) => (
+          // At the map's fill opacity, so the swatch matches the areas
           <Row key={bin.label} icon={swatch(bin.color, 0.75)}>
             <span className="tabular-nums">{bin.label}</span>
           </Row>
         ))}
-        <Row icon={swatch(CENSUS_NO_DATA_COLOR, 0.35)}>No data</Row>
+        <Row icon={swatch(CENSUS_NO_DATA_COLOR, 0.35)}>
+          {key === "outbreak" ? "Not reported" : "No data"}
+        </Row>
       </div>,
     );
   }

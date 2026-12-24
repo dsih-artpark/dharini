@@ -35,6 +35,7 @@ import { BioPoultryFarm } from './entities/bio-poultry-farm.entity';
 import { BioCattleMarket } from './entities/bio-cattle-market.entity';
 import { BioLivestockCensus } from './entities/bio-livestock-census.entity';
 import { BioLivestockCensusArea } from './entities/bio-livestock-census-area.entity';
+import { BioDiseaseOutbreak } from './entities/bio-disease-outbreak.entity';
 import { BioWaterBoundary } from './entities/bio-water-boundary.entity';
 import { AnimalMetadata } from './entities/animal-metadata.entity';
 import { PipelineWebhookDelivery } from './entities/pipeline-webhook-delivery.entity';
@@ -130,6 +131,7 @@ import { DataImportModule } from './modules/data-import/data-import.module';
           BioCattleMarket,
           BioLivestockCensus,
           BioLivestockCensusArea,
+          BioDiseaseOutbreak,
           SequencingJob,
           SequencingSubmission,
           PipelineWebhookDelivery,

@@ -65,6 +65,33 @@ export interface LivestockCensusLayerData {
   districts: LivestockCensusDistrict[];
   outlines: DistrictOutlines | null;
 }
+export type OutbreakDisease = "AI" | "FMD";
+export type OutbreakCategory = "all" | "domestic" | "wild";
+/** The animal counts the map can show, as the source names them. */
+export type OutbreakMetric =
+  "cases" | "deaths" | "susceptible" | "killed_and_disposed_of" | "vaccinated";
+/** One disease's figures in one state. Null or missing means not reported,
+ *  which isn't 0. */
+export interface OutbreakFigures {
+  disease: OutbreakDisease;
+  lgdStateCode: string;
+  /** Outbreaks across all species; the source rarely splits them. */
+  outbreaks: number | null;
+  species: {
+    animalCategory: string;
+    species: string;
+    figures: Partial<Record<OutbreakMetric, number>>;
+  }[];
+}
+/** The figures of one year, from GET /geolens/disease-outbreaks. */
+export interface DiseaseOutbreakYear extends OutbreakFigures {
+  year: number;
+}
+/** The figures of several years added up. */
+export interface DiseaseOutbreakState extends OutbreakFigures {
+  firstYear: number;
+  lastYear: number;
+}
 export interface BirdObservation {
   lat: number;
   lng: number;
@@ -114,12 +141,17 @@ export const GEOLENS_TABS: { value: GeoLensTab; label: string }[] = [
 export const isGeoLensTabShown = (tab: GeoLensTab) =>
   tab !== "risk" || env.APP_ENV !== "production";
 
-export type BaseMapKey = "osm" | "satellite" | "topo";
+export type BaseMapKey =
+  "osm" | "satellite" | "topo" | "terrain" | "streets" | "blank";
 
+/** Offered by GeoLens and the Population analysis map. */
 export const BASE_MAPS: { value: BaseMapKey; label: string; hint: string }[] = [
   { value: "osm", label: "OpenStreetMap", hint: "Streets and places" },
   { value: "satellite", label: "Satellite", hint: "Aerial imagery" },
   { value: "topo", label: "Topographic", hint: "Terrain and contours" },
+  { value: "terrain", label: "Terrain", hint: "Hills, heights and contours" },
+  { value: "streets", label: "Streets (Light)", hint: "Pale, few details" },
+  { value: "blank", label: "Blank (White)", hint: "Borders only, no map" },
 ];
 
 export interface FlyTarget {
